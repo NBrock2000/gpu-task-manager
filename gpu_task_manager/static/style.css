@@ -1,0 +1,55 @@
+/* GPU Task Manager page: top strip, then one column per Card (Layout 3). */
+:root {
+  --bg: #f3f5f8; --panel: #ffffff; --line: #dde2ea; --fg: #172033; --muted: #5d6880; --track: #eef1f6;
+  --card0: #2563c9; --card1: #c2621a; --system: #6b4fb8; --warn: #b7791f; --crit: #c53030;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f141c; --panel: #161d28; --line: #263142; --fg: #e4e9f2; --muted: #8c98ae; --track: #1e2735;
+    --card0: #6c9fff; --card1: #f0a35e; --system: #a993f0; --warn: #e5b050; --crit: #ff6b6b;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; }
+.wrap {
+  max-width: 1400px; margin: 0 auto; display: grid; gap: 14px;
+  padding: 16px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+}
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
+.top h1 { margin: 0; font-size: 18px; font-weight: 700; }
+.status { margin: 0; font-size: 12.5px; color: var(--warn); }
+.readings { display: grid; gap: 14px; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+/* Top strip */
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; padding: 12px 14px; }
+.strip .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.bar { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; display: flex; }
+.bar > span { display: block; height: 100%; transition: width .4s ease; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; font-size: 12px; }
+.legend > span { display: inline-flex; align-items: center; gap: 5px; }
+
+/* One column per Card */
+.card-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 14px; border-bottom: 3px solid var(--card); }
+.card-head h2 { margin: 0; font-size: 16px; }
+.gauges { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 14px; text-align: center; }
+.gauge svg { width: 100%; max-width: 130px; }
+.gauge svg path { transition: stroke-dasharray .4s ease; }
+.gauge .lbl { margin-top: -4px; }
+.gauge-value { font-family: var(--mono); font-size: 16px; font-weight: 600; fill: var(--fg); }
+
+/* Phone width: columns stack */
+@media (max-width: 760px) {
+  .card-columns { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
