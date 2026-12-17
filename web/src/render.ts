@@ -1,5 +1,7 @@
 // Turns one Readings snapshot into the page's HTML. Pure: no DOM, no fetch.
 
+import { latestTime, utilizationSeries } from "./history.ts";
+import type { History, UtilizationPoint } from "./history.ts";
 import type { CardReading, GpuProcessReading, Readings, TemperatureThresholds, Threshold } from "./readings.ts";
 
 const GIB = 1024 ** 3;
@@ -66,6 +68,43 @@ function topStrip(readings: Readings): string {
         .join("")}</div>
     </div>
   </section>`;
+}
+
+const GRAPH_WIDTH = 300;
+const GRAPH_HEIGHT = 44;
+
+// Up to 2 decimals, trailing zeros dropped.
+const coord = (value: number): string => String(Number(value.toFixed(2)));
+
+// The window ends at `newest` (the latest sample time). Samples sharing a pixel column are
+// averaged and drawn at the column's latest sample, so an hour of 1-second samples stays a
+// 300-point line.
+function utilizationGraph(points: UtilizationPoint[], newest: number | undefined, windowSeconds: number, color: string): string {
+  const columns = new Map<number, { x: number; sum: number; count: number }>();
+  if (newest !== undefined) {
+    for (const { time, percent } of points) {
+      const x = clamp((1 - (newest - time) / windowSeconds) * GRAPH_WIDTH, 0, GRAPH_WIDTH);
+      const column = Math.min(GRAPH_WIDTH - 1, Math.floor(x));
+      const entry = columns.get(column) ?? { x, sum: 0, count: 0 };
+      columns.set(column, { x, sum: entry.sum + percent, count: entry.count + 1 });
+    }
+  }
+  const vertices = [...columns.values()].map(({ x, sum, count }) => ({
+    x: coord(x),
+    y: coord(GRAPH_HEIGHT - (clamp(sum / count, 0, 100) / 100) * GRAPH_HEIGHT),
+  }));
+  const line = vertices.map(({ x, y }, i) => `${i ? "L" : "M"}${x},${y}`).join("");
+  const shapes = line
+    ? `<path class="graph-fill" d="${line}L${vertices.at(-1)!.x},${GRAPH_HEIGHT}L${vertices[0].x},${GRAPH_HEIGHT}Z" fill="${color}" fill-opacity=".14"/>
+      <path class="graph-line" d="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`
+    : "";
+  return `<div class="graph" data-testid="utilization-graph">
+    <svg viewBox="0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="Utilization over the last hour">
+      <line x1="0" x2="${GRAPH_WIDTH}" y1="${GRAPH_HEIGHT / 2}" y2="${GRAPH_HEIGHT / 2}" stroke="var(--line)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>
+      ${shapes}
+    </svg>
+    <div class="graph-caption"><span class="lbl">Utilization, last hour</span><span class="lbl">100%</span></div>
+  </div>`;
 }
 
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
@@ -147,7 +186,7 @@ function processTable(processes: GpuProcessReading[], sort: ProcessSort): string
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
 
-function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: ProcessSort): string {
+function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: ProcessSort, history: History): string {
   const color = cardColor(card.index);
   const powerLimit = Math.round(card.power_limit_watts);
   return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
@@ -167,11 +206,21 @@ function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: 
       <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
         <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
     </div>
+    ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
     <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
 }
 
-export function renderPage(readings: Readings, sort: ProcessSort = DEFAULT_PROCESS_SORT): string {
+const NO_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };
+
+export type RenderOptions = {
+  // How the GPU Process tables are sorted (default: VRAM, largest first).
+  sort?: ProcessSort;
+  // The page's copy of the server's history, for the utilization graphs (default: none yet).
+  history?: History;
+}
+
+export function renderPage(readings: Readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY }: RenderOptions = {}): string {
   return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort)).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort, history)).join("")}</div>`;
 }

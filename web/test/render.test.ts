@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_PROCESS_SORT, nextSort, renderPage, type ProcessSortKey } from "../src/render.ts";
 import type { CardReading, GpuProcessReading, Readings } from "../src/readings.ts";
+import type { History } from "../src/history.ts";
 
 const GIB = 1024 ** 3;
 
@@ -75,6 +76,49 @@ test("Card names from the server are escaped", () => {
   const html = renderPage({ ...readings, cards: [{ ...readings.cards[0], name: "<b>x</b>" }] });
   assert.doesNotMatch(html, /<b>x<\/b>/);
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
+const history: History = {
+  window_seconds: 3600,
+  times: [1000, 2800, 4600],
+  cards: [
+    { index: 0, utilization_percent: [0, 50, 100] },
+    { index: 1, utilization_percent: [100, 100, 25] },
+  ],
+};
+
+function graphLine(column: string): string | undefined {
+  const graph = section(column, "utilization-graph");
+  return graph.slice(0, graph.indexOf("</svg>")).match(/class="graph-line" d="([^"]*)"/)?.[1];
+}
+
+test("each Card column has a utilization graph of that Card's history across the last hour", () => {
+  const html = renderPage(readings, { history: history });
+  const first = section(html, "card-column");
+  const second = html.slice(html.lastIndexOf('data-testid="card-column"'));
+  // Graph is 300 wide and 44 tall: a sample an hour before the newest sits at the left edge,
+  // the newest at the right, 100% at the top and 0% at the bottom.
+  assert.equal(graphLine(first), "M0,44L150,22L300,0");
+  assert.equal(graphLine(second), "M0,0L150,0L300,33");
+  assert.match(section(first, "utilization-graph"), /Utilization, last hour/);
+});
+
+test("a utilization graph places samples by their time, leaving older empty space blank", () => {
+  const recent: History = { window_seconds: 3600, times: [4500, 4600], cards: [{ index: 0, utilization_percent: [40, 60] }] };
+  // 4500 is 100 s before the newest sample: 300 * (3500 / 3600) = 291.67.
+  assert.equal(graphLine(section(renderPage(readings, { history: recent }), "card-column")), "M291.67,26.4L300,17.6");
+});
+
+test("a utilization graph averages samples that fall in the same pixel column", () => {
+  // 12 s per pixel column: 4590 and 4600 share the right-most column.
+  const busy: History = { window_seconds: 3600, times: [4590, 4600], cards: [{ index: 0, utilization_percent: [20, 80] }] };
+  assert.equal(graphLine(section(renderPage(readings, { history: busy }), "card-column")), "M300,22");
+});
+
+test("before any history arrives each Card still shows an empty utilization graph", () => {
+  const html = renderPage(readings);
+  assert.equal(html.match(/data-testid="utilization-graph"/g)?.length, 2);
+  assert.equal(graphLine(section(html, "card-column")), undefined);
 });
 
 test("each Card column also has GPU temperature and VRAM temperature gauges", () => {
@@ -197,7 +241,7 @@ test("GPU Processes are listed by VRAM, largest first, until a header is clicked
 });
 
 test("the chosen sort orders every column by that header", () => {
-  const order = (key: ProcessSortKey, descending: boolean) => pidOrder(columns(renderPage(sortable, { key, descending }))[0]);
+  const order = (key: ProcessSortKey, descending: boolean) => pidOrder(columns(renderPage(sortable, { sort: { key, descending } }))[0]);
   assert.deepEqual(order("pid", false), [10, 20, 30]);
   assert.deepEqual(order("pid", true), [30, 20, 10]);
   assert.deepEqual(order("name", false), [10, 30, 20]);
