@@ -14,3 +14,17 @@ def test_port_can_be_changed_in_the_config_file(tmp_path):
 
 def test_host_defaults_to_all_interfaces(tmp_path):
     assert load_config(tmp_path / "missing.toml").host == "0.0.0.0"
+
+
+def test_temperature_thresholds_default_to_the_spec(tmp_path):
+    thresholds = load_config(tmp_path / "missing.toml").temperature_thresholds
+    assert (thresholds.gpu.amber_c, thresholds.gpu.red_c) == (75, 85)
+    assert (thresholds.vram.amber_c, thresholds.vram.red_c) == (85, 95)
+
+
+def test_temperature_thresholds_can_be_changed_in_the_config_file(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("[temperature.gpu]\namber_c = 70\n\n[temperature.vram]\nred_c = 100\n", encoding="utf-8")
+    thresholds = load_config(path).temperature_thresholds
+    assert (thresholds.gpu.amber_c, thresholds.gpu.red_c) == (70, 85)
+    assert (thresholds.vram.amber_c, thresholds.vram.red_c) == (85, 100)

@@ -5,3 +5,13 @@ port = 7070
 
 # Address to listen on. 0.0.0.0 means every network interface.
 host = "0.0.0.0"
+
+# Temperature colors on the page, in °C. A temperature turns amber at amber_c
+# and red at red_c (both inclusive).
+[temperature.gpu]
+amber_c = 75
+red_c = 85
+
+[temperature.vram]
+amber_c = 85
+red_c = 95

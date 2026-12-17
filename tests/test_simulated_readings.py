@@ -34,3 +34,40 @@ def test_simulated_readings_change_between_reads():
 def test_simulated_source_satisfies_the_readings_source_interface():
     source: ReadingsSource = SimulatedReadingsSource()
     assert isinstance(source, ReadingsSource)
+
+
+def test_simulated_cards_report_temperatures_power_and_clocks_within_v100_ranges():
+    source = SimulatedReadingsSource(seed=2)
+    for _ in range(200):
+        for card in source.read().cards:
+            assert 25 <= card.gpu_temperature_c < 75
+            assert 25 <= card.vram_temperature_c < 85
+            assert card.power_limit_min_watts == 150
+            assert card.power_limit_max_watts == 300
+            assert card.power_limit_min_watts <= card.power_limit_watts <= card.power_limit_max_watts
+            assert 0 < card.power_draw_watts <= card.power_limit_watts
+            assert 0 < card.sm_clock_mhz <= 1530
+            assert 0 < card.memory_clock_mhz <= 877
+            assert card.thermal_throttle is False
+
+
+def test_a_hot_simulated_card_runs_past_the_red_thresholds_and_reports_thermal_throttle():
+    source = SimulatedReadingsSource(seed=4, hot_cards=[1])
+    for _ in range(50):
+        cool, hot = source.read().cards
+        assert hot.gpu_temperature_c >= 85
+        assert hot.vram_temperature_c >= 95
+        assert hot.thermal_throttle is True
+        assert cool.thermal_throttle is False
+
+
+def test_a_busy_simulated_card_held_at_its_power_limit_is_not_thermal_throttling():
+    source = SimulatedReadingsSource(seed=5)
+    capped = [
+        card
+        for _ in range(300)
+        for card in source.read().cards
+        if card.power_draw_watts >= card.power_limit_watts * 0.97
+    ]
+    assert capped, "expected the simulation to reach the Power limit sometimes"
+    assert not any(card.thermal_throttle for card in capped)

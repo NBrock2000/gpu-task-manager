@@ -10,7 +10,17 @@ uv run python -m gpu_task_manager
 
 Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NVIDIA hardware is needed.
 
-The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else.
+The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else. The config file also sets the temperature colors (amber and red thresholds for GPU and VRAM temperature); see `config.example.toml`.
+
+### Make a simulated Card overheat
+
+To check the temperature colors and the Thermal throttle badge without real hardware, make a simulated Card run hot:
+
+```sh
+uv run python -m gpu_task_manager --simulate-hot-card 1
+```
+
+Card 1 then sits above the default red thresholds (GPU about 86–92 °C, VRAM about 96–99 °C) and reports Thermal throttle. Repeat the option to overheat more than one Card. Busy Cards that aren't hot still hit their Power limit now and then; that shows no badge.
 
 ## Run the tests
 

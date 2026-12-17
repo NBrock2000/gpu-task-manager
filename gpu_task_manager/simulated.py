@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Iterable
 
 from .readings import CardReading, Readings, SystemMemoryReading
 
@@ -11,18 +12,37 @@ CARD_NAME = "Tesla V100-SXM2-32GB"
 CARD_VRAM_BYTES = 32 * GIB
 SYSTEM_MEMORY_BYTES = 64 * GIB
 
+POWER_LIMIT_WATTS = 180.0
+POWER_LIMIT_MIN_WATTS = 150.0
+POWER_LIMIT_MAX_WATTS = 300.0
+IDLE_POWER_WATTS = 40.0
+FULL_LOAD_POWER_WATTS = 260.0
+
+SM_CLOCK_IDLE_MHZ = 135
+SM_CLOCK_BOOST_MHZ = 1530
+SM_CLOCK_POWER_CAPPED_MHZ = 1290
+SM_CLOCK_THERMAL_MHZ = 945
+MEMORY_CLOCK_MHZ = 877
+
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
 class SimulatedReadingsSource:
-    """Readings that drift a little on every ``read()``, like a busy Machine."""
+    """Readings that drift a little on every ``read()``, like a busy Machine.
 
-    def __init__(self, card_count: int = 2, seed: int | None = None) -> None:
+    Cards listed in ``hot_cards`` overheat: GPU and VRAM temperatures sit above
+    the default red thresholds and the Card reports Thermal throttle. Busy Cards
+    that aren't hot regularly hit their Power limit, which is not Thermal throttle.
+    """
+
+    def __init__(self, card_count: int = 2, seed: int | None = None, hot_cards: Iterable[int] = ()) -> None:
         self._rng = random.Random(seed)
+        self._hot = set(hot_cards)
         self._utilization = [self._rng.uniform(20, 80) for _ in range(card_count)]
         self._vram_fraction = [self._rng.uniform(0.2, 0.7) for _ in range(card_count)]
+        self._temperature = [self._rng.uniform(40, 60) for _ in range(card_count)]
         self._system_fraction = self._rng.uniform(0.2, 0.5)
 
     def read(self) -> Readings:
@@ -30,21 +50,58 @@ class SimulatedReadingsSource:
         self._utilization = [_clamp(u + rng.uniform(-12, 12), 0, 100) for u in self._utilization]
         self._vram_fraction = [_clamp(f + rng.uniform(-0.03, 0.03), 0, 1) for f in self._vram_fraction]
         self._system_fraction = _clamp(self._system_fraction + rng.uniform(-0.01, 0.01), 0.05, 1)
+        # Temperature follows load: about 35 °C idle, about 70 °C flat out.
+        self._temperature = [
+            _clamp(t + (35 + u * 0.35 - t) * 0.25 + rng.uniform(-1, 1), 25, 74)
+            for t, u in zip(self._temperature, self._utilization)
+        ]
 
-        cards = tuple(
-            CardReading(
-                index=i,
-                name=CARD_NAME,
-                utilization_percent=round(u),
-                vram_used_bytes=round(f * CARD_VRAM_BYTES),
-                vram_total_bytes=CARD_VRAM_BYTES,
-            )
-            for i, (u, f) in enumerate(zip(self._utilization, self._vram_fraction))
-        )
+        cards = tuple(self._card(i) for i in range(len(self._utilization)))
         return Readings(
             system_memory=SystemMemoryReading(
                 used_bytes=round(self._system_fraction * SYSTEM_MEMORY_BYTES),
                 total_bytes=SYSTEM_MEMORY_BYTES,
             ),
             cards=cards,
+        )
+
+    def _card(self, index: int) -> CardReading:
+        rng = self._rng
+        utilization = self._utilization[index]
+        hot = index in self._hot
+        if hot:
+            gpu_temperature = round(rng.uniform(86, 92))
+            vram_temperature = round(rng.uniform(96, 99))
+        else:
+            gpu_temperature = round(self._temperature[index])
+            vram_temperature = min(84, gpu_temperature + rng.randint(2, 4))
+
+        wanted_power = IDLE_POWER_WATTS + (FULL_LOAD_POWER_WATTS - IDLE_POWER_WATTS) * utilization / 100
+        power_capped = wanted_power >= POWER_LIMIT_WATTS
+        power_draw = round(min(wanted_power, POWER_LIMIT_WATTS) * rng.uniform(0.97, 1.0), 1)
+
+        if hot:
+            sm_clock = SM_CLOCK_THERMAL_MHZ
+        elif utilization < 2:
+            sm_clock = SM_CLOCK_IDLE_MHZ
+        elif power_capped:
+            sm_clock = SM_CLOCK_POWER_CAPPED_MHZ
+        else:
+            sm_clock = SM_CLOCK_BOOST_MHZ
+
+        return CardReading(
+            index=index,
+            name=CARD_NAME,
+            utilization_percent=round(utilization),
+            vram_used_bytes=round(self._vram_fraction[index] * CARD_VRAM_BYTES),
+            vram_total_bytes=CARD_VRAM_BYTES,
+            gpu_temperature_c=gpu_temperature,
+            vram_temperature_c=vram_temperature,
+            power_draw_watts=max(power_draw, 1.0),
+            power_limit_watts=POWER_LIMIT_WATTS,
+            power_limit_min_watts=POWER_LIMIT_MIN_WATTS,
+            power_limit_max_watts=POWER_LIMIT_MAX_WATTS,
+            sm_clock_mhz=sm_clock,
+            memory_clock_mhz=MEMORY_CLOCK_MHZ,
+            thermal_throttle=hot,
         )

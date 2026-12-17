@@ -21,6 +21,19 @@ class CardReading:
     utilization_percent: int
     vram_used_bytes: int
     vram_total_bytes: int
+    gpu_temperature_c: int
+    vram_temperature_c: int
+    power_draw_watts: float
+    power_limit_watts: float
+    """The live Power limit."""
+    power_limit_min_watts: float
+    """Lowest Power limit this Card supports."""
+    power_limit_max_watts: float
+    """Highest Power limit this Card supports."""
+    sm_clock_mhz: int
+    memory_clock_mhz: int
+    thermal_throttle: bool
+    """True only while the Card is slowing down because it is too hot (never for the Power limit)."""
 
 
 @dataclass(frozen=True)

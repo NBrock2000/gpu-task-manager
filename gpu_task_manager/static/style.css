@@ -1,14 +1,14 @@
 /* GPU Task Manager page: top strip, then one column per Card (Layout 3). */
 :root {
   --bg: #f3f5f8; --panel: #ffffff; --line: #dde2ea; --fg: #172033; --muted: #5d6880; --track: #eef1f6;
-  --card0: #2563c9; --card1: #c2621a; --system: #6b4fb8; --warn: #b7791f; --crit: #c53030;
+  --card0: #2563c9; --card1: #c2621a; --system: #6b4fb8; --ok: #2f8a4c; --warn: #b7791f; --crit: #c53030;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f141c; --panel: #161d28; --line: #263142; --fg: #e4e9f2; --muted: #8c98ae; --track: #1e2735;
-    --card0: #6c9fff; --card1: #f0a35e; --system: #a993f0; --warn: #e5b050; --crit: #ff6b6b;
+    --card0: #6c9fff; --card1: #f0a35e; --system: #a993f0; --ok: #57c27a; --warn: #e5b050; --crit: #ff6b6b;
     color-scheme: dark;
   }
 }
@@ -42,14 +42,20 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sa
 .card-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
 .card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 14px; border-bottom: 3px solid var(--card); }
 .card-head h2 { margin: 0; font-size: 16px; }
-.gauges { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 14px; text-align: center; }
+.badge { margin-left: auto; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--crit); color: #fff; }
+.gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 14px; text-align: center; }
 .gauge svg { width: 100%; max-width: 130px; }
 .gauge svg path { transition: stroke-dasharray .4s ease; }
 .gauge .lbl { margin-top: -4px; }
 .gauge-value { font-family: var(--mono); font-size: 16px; font-weight: 600; fill: var(--fg); }
+.card-rows { display: grid; gap: 8px; padding: 0 14px 14px; font-size: 13px; }
+.card-rows .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 
 /* Phone width: columns stack */
 @media (max-width: 760px) {
   .card-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 380px) {
+  .gauges { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

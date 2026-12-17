@@ -6,6 +6,18 @@ export type CardReading = {
   utilization_percent: number;
   vram_used_bytes: number;
   vram_total_bytes: number;
+  gpu_temperature_c: number;
+  vram_temperature_c: number;
+  power_draw_watts: number;
+  /** The live Power limit. */
+  power_limit_watts: number;
+  /** Supported Power limit range for this Card. */
+  power_limit_min_watts: number;
+  power_limit_max_watts: number;
+  sm_clock_mhz: number;
+  memory_clock_mhz: number;
+  /** True only while the Card is slowing down because it is too hot. */
+  thermal_throttle: boolean;
 };
 
 export type SystemMemoryReading = {
@@ -13,7 +25,20 @@ export type SystemMemoryReading = {
   total_bytes: number;
 };
 
+/** A temperature turns amber at amber_c and red at red_c (inclusive). */
+export type Threshold = {
+  amber_c: number;
+  red_c: number;
+};
+
+/** From the config file; the server sends it with every readings response. */
+export type TemperatureThresholds = {
+  gpu: Threshold;
+  vram: Threshold;
+};
+
 export type Readings = {
   system_memory: SystemMemoryReading;
   cards: CardReading[];
+  temperature_thresholds: TemperatureThresholds;
 };
