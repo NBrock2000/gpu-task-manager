@@ -2,13 +2,27 @@
 
 A one-page web app showing what the Cards on one Linux Machine are doing. See [SPEC.md](SPEC.md) for what it does and [GLOSSARY.md](GLOSSARY.md) for the terms.
 
+## Install on the Machine
+
+On the Ubuntu Machine with the Cards (it needs the NVIDIA driver and Python 3.11+; Node is not needed):
+
+```sh
+git clone https://github.com/NBrock2000/gpu-task-manager.git
+cd gpu-task-manager
+sudo ./install.sh
+```
+
+The page is then at `http://<machine>:7070` from any computer on the home network, and it starts again after a reboot. It runs as the ordinary user `gpu-task-manager`. Settings live in `/etc/gpu-task-manager/config.toml`; after editing, run `sudo ./install.sh` again (or `sudo systemctl restart gpu-task-manager`). `./install.sh --dry-run` shows what the script would do without changing anything.
+
+**Update:** in the same folder, `git pull` then `sudo ./install.sh`. Your settings are kept.
+
 ## Run it locally
 
 ```sh
 uv run python -m gpu_task_manager
 ```
 
-Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NVIDIA hardware is needed.
+Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NVIDIA hardware is needed. (`source = "nvml"` in the config file, or `--source nvml`, reads real Cards instead.)
 
 The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else.
 
@@ -25,6 +39,8 @@ cd web && npm install && npm test && npm run typecheck   # page (TypeScript)
 |---|---|
 | `gpu_task_manager/readings.py` | The readings source interface: the one place Card and System memory readings come from. |
 | `gpu_task_manager/simulated.py` | Simulated readings source (two V100 Cards) for tests and local runs. |
+| `gpu_task_manager/nvml.py` | The real readings source: Cards through NVML (`nvidia-ml-py`), System memory from `/proc/meminfo`. |
+| `install.sh` | Installs or updates the app as a systemd service on the Machine. |
 | `gpu_task_manager/server.py` | HTTP server: the page, and `GET /api/readings` as JSON. Python stdlib only. |
 | `gpu_task_manager/config.py` | Reads the optional TOML config file. |
 | `gpu_task_manager/__main__.py` | The command that starts the server. |
@@ -42,4 +58,4 @@ cd web && npm run build
 
 and commit the result. A test (`web/test/build.test.ts`) fails if the committed `.js` is out of date.
 
-The server has no runtime dependencies beyond Python 3.11+.
+The server needs Python 3.11+ and `nvidia-ml-py` (only used when reading real Cards).
