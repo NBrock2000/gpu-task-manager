@@ -3,7 +3,9 @@ name = "gpu-task-manager"
 version = "0.1.0"
 description = "One-page web app showing what the Cards on one Linux Machine are doing."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "nvidia-ml-py>=13.620.70",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

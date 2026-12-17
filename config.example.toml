@@ -5,3 +5,8 @@ port = 7070
 
 # Address to listen on. 0.0.0.0 means every network interface.
 host = "0.0.0.0"
+
+# Where Card readings come from:
+#   "simulated"  two pretend V100s, for trying the app on any computer (the default)
+#   "nvml"       the real Cards, through NVIDIA's NVML library (install.sh sets this)
+source = "simulated"

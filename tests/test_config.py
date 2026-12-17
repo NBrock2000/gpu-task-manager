@@ -1,3 +1,5 @@
+import pytest
+
 from gpu_task_manager.config import load_config
 
 
@@ -14,3 +16,20 @@ def test_port_can_be_changed_in_the_config_file(tmp_path):
 
 def test_host_defaults_to_all_interfaces(tmp_path):
     assert load_config(tmp_path / "missing.toml").host == "0.0.0.0"
+
+
+def test_readings_source_defaults_to_simulated_cards_for_local_runs(tmp_path):
+    assert load_config(tmp_path / "missing.toml").source == "simulated"
+
+
+def test_readings_source_can_be_set_to_nvml_for_the_real_cards(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('source = "nvml"\n', encoding="utf-8")
+    assert load_config(path).source == "nvml"
+
+
+def test_an_unknown_readings_source_is_refused(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('source = "nvidia-smi"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="source"):
+        load_config(path)
