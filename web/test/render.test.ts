@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderPage } from "../src/render.ts";
-import type { CardReading, Readings } from "../src/readings.ts";
+import { DEFAULT_PROCESS_SORT, nextSort, renderPage, type ProcessSortKey } from "../src/render.ts";
+import type { CardReading, GpuProcessReading, Readings } from "../src/readings.ts";
 
 const GIB = 1024 ** 3;
 
@@ -17,6 +17,7 @@ const v100: Omit<CardReading, "index" | "utilization_percent" | "vram_used_bytes
   sm_clock_mhz: 1530,
   memory_clock_mhz: 877,
   thermal_throttle: false,
+  processes: [],
 };
 
 const readings: Readings = {
@@ -122,4 +123,107 @@ test("the Thermal throttle badge shows only while the Card reports Thermal throt
 test("a Card held at its Power limit shows no badge", () => {
   const html = renderPage(withCard({ power_draw_watts: 180, sm_clock_mhz: 1290, thermal_throttle: false }));
   assert.doesNotMatch(html, /thermal-throttle|badge/);
+});
+
+const proc = (pid: number, name: string, vramGib: number, compute: number | null, extra: Partial<GpuProcessReading> = {}): GpuProcessReading => ({
+  pid,
+  name,
+  command_line: `${name} --serve`,
+  user: "nathan",
+  vram_used_bytes: vramGib * GIB,
+  compute_percent: compute,
+  ...extra,
+});
+
+const withProcesses = (card0: GpuProcessReading[], card1: GpuProcessReading[]): Readings => ({
+  ...readings,
+  cards: [
+    { ...readings.cards[0], processes: card0 },
+    { ...readings.cards[1], processes: card1 },
+  ],
+});
+
+function columns(html: string): string[] {
+  return html.split('data-testid="card-column"').slice(1);
+}
+
+function processRows(column: string): string[] {
+  return column.split('data-testid="process-row"').slice(1);
+}
+
+test("each Card column lists only its own GPU Processes under PID, Process, User, VRAM, Compute", () => {
+  const html = renderPage(withProcesses([proc(101, "train", 6, 50)], [proc(202, "ollama", 4, 9, { user: "ollama" })]));
+  const [first, second] = columns(html);
+  const headers = [...first.matchAll(/<th(?:\s[^>]*)?>([^<]*)/g)].map((m) => m[1].trim());
+  assert.deepEqual(headers, ["PID", "Process", "User", "VRAM", "Compute"]);
+  assert.equal(processRows(first).length, 1);
+  assert.match(processRows(first)[0], /101[\s\S]*train[\s\S]*nathan[\s\S]*6\.0 GB[\s\S]*50%/);
+  assert.doesNotMatch(first, /ollama/);
+  assert.match(processRows(second)[0], /202[\s\S]*ollama[\s\S]*ollama[\s\S]*4\.0 GB[\s\S]*9%/);
+});
+
+test("a Card with no GPU Processes says so", () => {
+  const [, second] = columns(renderPage(withProcesses([proc(101, "train", 6, 50)], [])));
+  assert.match(second, /data-testid="no-processes"[^>]*>No GPU Processes are using this Card/);
+  assert.equal(processRows(second).length, 0);
+});
+
+test("the full command line appears on hover, and process names and command lines are escaped", () => {
+  const evil = proc(7, "<i>x</i>", 1, 5, { command_line: `run "<script>" & more`, user: "<u>" });
+  const [first] = columns(renderPage(withProcesses([evil], [])));
+  const row = processRows(first)[0];
+  assert.match(row, /title="run &quot;&lt;script&gt;&quot; &amp; more"/);
+  assert.match(row, /&lt;i&gt;x&lt;\/i&gt;/);
+  assert.match(row, /&lt;u&gt;/);
+  assert.doesNotMatch(row, /<script>|<i>x|<u>/);
+});
+
+test("compute shows n/a when NVIDIA reported nothing for that second", () => {
+  const [first] = columns(renderPage(withProcesses([proc(7, "jupyter", 1, null)], [])));
+  assert.match(processRows(first)[0], />n\/a</);
+});
+
+const pidOrder = (column: string): number[] => processRows(column).map((row) => Number(row.match(/<td[^>]*>(\d+)</)![1]));
+
+const sortable = withProcesses(
+  [proc(30, "beta", 2, null, { user: "ann" }), proc(10, "alpha", 8, 40, { user: "zed" }), proc(20, "Gamma", 5, 7, { user: "bob" })],
+  [],
+);
+
+test("GPU Processes are listed by VRAM, largest first, until a header is clicked", () => {
+  const [first] = columns(renderPage(sortable));
+  assert.deepEqual(pidOrder(first), [10, 20, 30]);
+  assert.match(first, /<th[^>]*data-sort="vram"[^>]*aria-sort="descending"/);
+});
+
+test("the chosen sort orders every column by that header", () => {
+  const order = (key: ProcessSortKey, descending: boolean) => pidOrder(columns(renderPage(sortable, { key, descending }))[0]);
+  assert.deepEqual(order("pid", false), [10, 20, 30]);
+  assert.deepEqual(order("pid", true), [30, 20, 10]);
+  assert.deepEqual(order("name", false), [10, 30, 20]);
+  assert.deepEqual(order("user", false), [30, 20, 10]);
+  // n/a counts as less than any reported compute %.
+  assert.deepEqual(order("compute", true), [10, 20, 30]);
+  assert.deepEqual(order("compute", false), [30, 20, 10]);
+});
+
+test("every header names the key it sorts by", () => {
+  const [first] = columns(renderPage(sortable));
+  const keys = [...first.matchAll(/data-sort="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(keys, ["pid", "name", "user", "vram", "compute"]);
+});
+
+test("clicking a header sorts by it; clicking it again reverses the order", () => {
+  const byName = nextSort(DEFAULT_PROCESS_SORT, "name");
+  assert.deepEqual(byName, { key: "name", descending: false });
+  assert.deepEqual(nextSort(byName, "name"), { key: "name", descending: true });
+  assert.deepEqual(nextSort(byName, "vram"), { key: "vram", descending: true });
+  assert.deepEqual(nextSort({ key: "vram", descending: true }, "vram"), { key: "vram", descending: false });
+});
+
+test("a GPU Process on both Cards appears in both columns, each with its own VRAM", () => {
+  const html = renderPage(withProcesses([proc(39110, "vllm", 3, 20)], [proc(39110, "vllm", 14, 24)]));
+  const [first, second] = columns(html);
+  assert.match(processRows(first)[0], /39110[\s\S]*vllm[\s\S]*3\.0 GB/);
+  assert.match(processRows(second)[0], /39110[\s\S]*vllm[\s\S]*14\.0 GB/);
 });

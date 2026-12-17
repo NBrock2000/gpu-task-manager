@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterable
 
-from .readings import CardReading, Readings, SystemMemoryReading
+from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 
 GIB = 1024**3
 CARD_NAME = "Tesla V100-SXM2-32GB"
@@ -23,6 +23,39 @@ SM_CLOCK_BOOST_MHZ = 1530
 SM_CLOCK_POWER_CAPPED_MHZ = 1290
 SM_CLOCK_THERMAL_MHZ = 945
 MEMORY_CLOCK_MHZ = 877
+# Example GPU Processes: (pid, name, user, command line, {card index: share of
+# that Card's used VRAM}, typical compute %, often unreported by NVIDIA).
+# vllm (39110) uses both Cards.
+EXAMPLE_PROCESSES = (
+    (41822, "python3", "nathan", "python3 train.py --model llama-3-8b --lora --batch-size 8", {0: 0.8}, 74, False),
+    (
+        39110,
+        "vllm",
+        "nathan",
+        "/opt/venv/bin/python -m vllm.entrypoints.openai.api_server --model Qwen2.5-14B --tensor-parallel-size 2",
+        {0: 0.15, 1: 0.6},
+        24,
+        False,
+    ),
+    (
+        40377,
+        "ollama",
+        "ollama",
+        "/usr/local/bin/ollama runner --model /usr/share/ollama/.ollama/models/blobs/sha256-6a0746a1 --ctx-size 8192",
+        {1: 0.25},
+        9,
+        False,
+    ),
+    (
+        42015,
+        "python3",
+        "nathan",
+        "python3 -m ipykernel_launcher -f /run/user/1000/jupyter/runtime/kernel-7c1e.json",
+        {1: 0.1},
+        3,
+        True,
+    ),
+)
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -44,6 +77,25 @@ class SimulatedReadingsSource:
         self._vram_fraction = [self._rng.uniform(0.2, 0.7) for _ in range(card_count)]
         self._temperature = [self._rng.uniform(40, 60) for _ in range(card_count)]
         self._system_fraction = self._rng.uniform(0.2, 0.5)
+
+    def _processes(self, card_index: int, card_vram_used: int) -> tuple[GpuProcessReading, ...]:
+        rng = self._rng
+        processes = []
+        for pid, name, user, command_line, shares, compute, coarse in EXAMPLE_PROCESSES:
+            if card_index not in shares:
+                continue
+            unreported = coarse and rng.random() < 0.5
+            processes.append(
+                GpuProcessReading(
+                    pid=pid,
+                    name=name,
+                    command_line=command_line,
+                    user=user,
+                    vram_used_bytes=max(1, round(shares[card_index] * card_vram_used)),
+                    compute_percent=None if unreported else round(_clamp(compute + rng.uniform(-7, 7), 0, 100)),
+                )
+            )
+        return tuple(processes)
 
     def read(self) -> Readings:
         rng = self._rng
@@ -89,11 +141,12 @@ class SimulatedReadingsSource:
         else:
             sm_clock = SM_CLOCK_BOOST_MHZ
 
+        vram_used = round(self._vram_fraction[index] * CARD_VRAM_BYTES)
         return CardReading(
             index=index,
             name=CARD_NAME,
             utilization_percent=round(utilization),
-            vram_used_bytes=round(self._vram_fraction[index] * CARD_VRAM_BYTES),
+            vram_used_bytes=vram_used,
             vram_total_bytes=CARD_VRAM_BYTES,
             gpu_temperature_c=gpu_temperature,
             vram_temperature_c=vram_temperature,
@@ -104,4 +157,5 @@ class SimulatedReadingsSource:
             sm_clock_mhz=sm_clock,
             memory_clock_mhz=MEMORY_CLOCK_MHZ,
             thermal_throttle=hot,
+            processes=self._processes(index, vram_used),
         )

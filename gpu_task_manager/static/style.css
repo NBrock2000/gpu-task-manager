@@ -51,6 +51,21 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sa
 .card-rows { display: grid; gap: 8px; padding: 0 14px 14px; font-size: 13px; }
 .card-rows .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 
+/* GPU Processes on a Card */
+.card-processes { border-top: 1px solid var(--line); }
+.card-processes .note { margin: 0; padding: 14px; color: var(--muted); }
+.tablewrap { overflow-x: auto; }
+.processes { width: 100%; border-collapse: collapse; font-size: 13px; }
+.processes th {
+  text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600;
+  padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none;
+}
+.processes th:hover, .processes th[aria-sort="ascending"], .processes th[aria-sort="descending"] { color: var(--fg); }
+.processes td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.processes tr:last-child td { border-bottom: 0; }
+.processes th.r, .processes td.r { text-align: right; }
+.processes td[title] { cursor: help; }
+
 /* Phone width: columns stack */
 @media (max-width: 760px) {
   .card-columns { grid-template-columns: 1fr; }

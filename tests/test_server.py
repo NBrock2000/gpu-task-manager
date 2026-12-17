@@ -6,7 +6,7 @@ import urllib.request
 import pytest
 
 from gpu_task_manager.config import TemperatureThresholds, Threshold
-from gpu_task_manager.readings import CardReading, Readings, SystemMemoryReading
+from gpu_task_manager.readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 from gpu_task_manager.server import make_server
 from gpu_task_manager.simulated import SimulatedReadingsSource
 
@@ -37,6 +37,16 @@ FIXED = Readings(
             sm_clock_mhz=1530,
             memory_clock_mhz=877,
             thermal_throttle=False,
+            processes=(
+                GpuProcessReading(
+                    pid=4242,
+                    name="python3",
+                    command_line="python3 train.py",
+                    user="nathan",
+                    vram_used_bytes=6,
+                    compute_percent=None,
+                ),
+            ),
         ),
     ),
 )
@@ -87,6 +97,16 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
                 "sm_clock_mhz": 1530,
                 "memory_clock_mhz": 877,
                 "thermal_throttle": False,
+                "processes": [
+                    {
+                        "pid": 4242,
+                        "name": "python3",
+                        "command_line": "python3 train.py",
+                        "user": "nathan",
+                        "vram_used_bytes": 6,
+                        "compute_percent": None,
+                    }
+                ],
             }
         ],
         "temperature_thresholds": {
