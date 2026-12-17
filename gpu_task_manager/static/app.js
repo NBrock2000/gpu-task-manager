@@ -1,18 +1,31 @@
-// Page entry point: poll the server and redraw. Logic lives in render.ts and poll.ts.
+// Page entry point: poll the server and redraw. Logic lives in render.ts, history.ts and poll.ts.
+import { latestTime, mergeHistory } from "./history.js";
 import { startPolling } from "./poll.js";
 import { renderPage } from "./render.js";
 const root = document.getElementById("readings");
 const status = document.getElementById("status");
-async function fetchReadings() {
-    const response = await fetch("api/readings", { cache: "no-store" });
+// The page's copy of the server's history: the whole hour on the first fetch, then only
+// samples newer than the last one it has.
+let history = { window_seconds: 3600, times: [], cards: [] };
+async function getJson(url) {
+    const response = await fetch(url, { cache: "no-store" });
     if (!response.ok)
         throw new Error(`Server answered ${response.status}`);
     return (await response.json());
 }
+async function fetchReadings() {
+    const since = latestTime(history);
+    const [readings, update] = await Promise.all([
+        getJson("api/readings"),
+        getJson(since === undefined ? "api/history" : `api/history?since=${since}`),
+    ]);
+    return { readings, update };
+}
 startPolling({
     fetchReadings,
-    onReadings: (readings) => {
-        root.innerHTML = renderPage(readings);
+    onReadings: ({ readings, update }) => {
+        history = mergeHistory(history, update);
+        root.innerHTML = renderPage(readings, history);
         status.hidden = true;
     },
     onError: () => {

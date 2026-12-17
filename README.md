@@ -25,7 +25,8 @@ cd web && npm install && npm test && npm run typecheck   # page (TypeScript)
 |---|---|
 | `gpu_task_manager/readings.py` | The readings source interface: the one place Card and System memory readings come from. |
 | `gpu_task_manager/simulated.py` | Simulated readings source (two V100 Cards) for tests and local runs. |
-| `gpu_task_manager/server.py` | HTTP server: the page, and `GET /api/readings` as JSON. Python stdlib only. |
+| `gpu_task_manager/server.py` | HTTP server: the page, `GET /api/readings` (latest sample) and `GET /api/history[?since=<time>]` (utilization history) as JSON. Python stdlib only. |
+| `gpu_task_manager/history.py` | Samples the readings source about once a second on its own thread and keeps the last hour in memory. |
 | `gpu_task_manager/config.py` | Reads the optional TOML config file. |
 | `gpu_task_manager/__main__.py` | The command that starts the server. |
 | `gpu_task_manager/static/` | What the browser gets: `index.html`, `style.css`, and the page script built from `web/src`. |

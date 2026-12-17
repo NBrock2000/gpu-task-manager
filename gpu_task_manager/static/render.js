@@ -1,4 +1,5 @@
 // Turns one Readings snapshot into the page's HTML. Pure: no DOM, no fetch.
+import { latestTime, utilizationSeries } from "./history.js";
 const GIB = 1024 ** 3;
 const gb = (bytes) => (bytes / GIB).toFixed(1);
 const pct = (part, whole) => (whole > 0 ? (part / whole) * 100 : 0);
@@ -41,7 +42,41 @@ function topStrip(readings) {
     </div>
   </section>`;
 }
-function cardColumn(card) {
+const GRAPH_WIDTH = 300;
+const GRAPH_HEIGHT = 44;
+// Up to 2 decimals, trailing zeros dropped.
+const coord = (value) => String(Number(value.toFixed(2)));
+// The window ends at `newest` (the latest sample time). Samples sharing a pixel column are
+// averaged and drawn at the column's latest sample, so an hour of 1-second samples stays a
+// 300-point line.
+function utilizationGraph(points, newest, windowSeconds, color) {
+    const columns = new Map();
+    if (newest !== undefined) {
+        for (const { time, percent } of points) {
+            const x = clamp((1 - (newest - time) / windowSeconds) * GRAPH_WIDTH, 0, GRAPH_WIDTH);
+            const column = Math.min(GRAPH_WIDTH - 1, Math.floor(x));
+            const entry = columns.get(column) ?? { x, sum: 0, count: 0 };
+            columns.set(column, { x, sum: entry.sum + percent, count: entry.count + 1 });
+        }
+    }
+    const vertices = [...columns.values()].map(({ x, sum, count }) => ({
+        x: coord(x),
+        y: coord(GRAPH_HEIGHT - (clamp(sum / count, 0, 100) / 100) * GRAPH_HEIGHT),
+    }));
+    const line = vertices.map(({ x, y }, i) => `${i ? "L" : "M"}${x},${y}`).join("");
+    const shapes = line
+        ? `<path class="graph-fill" d="${line}L${vertices.at(-1).x},${GRAPH_HEIGHT}L${vertices[0].x},${GRAPH_HEIGHT}Z" fill="${color}" fill-opacity=".14"/>
+      <path class="graph-line" d="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`
+        : "";
+    return `<div class="graph" data-testid="utilization-graph">
+    <svg viewBox="0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="Utilization over the last hour">
+      <line x1="0" x2="${GRAPH_WIDTH}" y1="${GRAPH_HEIGHT / 2}" y2="${GRAPH_HEIGHT / 2}" stroke="var(--line)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>
+      ${shapes}
+    </svg>
+    <div class="graph-caption"><span class="lbl">Utilization, last hour</span><span class="lbl">100%</span></div>
+  </div>`;
+}
+function cardColumn(card, history) {
     const color = cardColor(card.index);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
     <header class="card-head"><h2>Card ${card.index}</h2>
@@ -50,9 +85,11 @@ function cardColumn(card) {
       ${gauge("gauge-utilization", card.utilization_percent, color, `${card.utilization_percent}%`, "Utilization")}
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
     </div>
+    ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
   </section>`;
 }
-export function renderPage(readings) {
+const NO_HISTORY = { window_seconds: 3600, times: [], cards: [] };
+export function renderPage(readings, history = NO_HISTORY) {
     return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map(cardColumn).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, history)).join("")}</div>`;
 }

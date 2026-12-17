@@ -47,6 +47,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sa
 .gauge svg path { transition: stroke-dasharray .4s ease; }
 .gauge .lbl { margin-top: -4px; }
 .gauge-value { font-family: var(--mono); font-size: 16px; font-weight: 600; fill: var(--fg); }
+.graph { padding: 0 14px 14px; }
+.graph svg { display: block; width: 100%; height: 44px; overflow: visible; }
+.graph-caption { display: flex; justify-content: space-between; margin-top: 4px; }
 
 /* Phone width: columns stack */
 @media (max-width: 760px) {
