@@ -76,7 +76,61 @@ function utilizationGraph(points, newest, windowSeconds, color) {
     <div class="graph-caption"><span class="lbl">Utilization, last hour</span><span class="lbl">100%</span></div>
   </div>`;
 }
-function cardColumn(card, history) {
+export const DEFAULT_PROCESS_SORT = { key: "vram", descending: true };
+const PROCESS_COLUMNS = [
+    { key: "pid", label: "PID", numeric: false },
+    { key: "name", label: "Process", numeric: false },
+    { key: "user", label: "User", numeric: false },
+    { key: "vram", label: "VRAM", numeric: true },
+    { key: "compute", label: "Compute", numeric: true },
+];
+// A header clicked again reverses; a new header starts with names A to Z and
+// amounts largest first.
+export function nextSort(current, key) {
+    if (current.key === key)
+        return { key, descending: !current.descending };
+    return { key, descending: key === "vram" || key === "compute" };
+}
+const compareProcesses = {
+    pid: (a, b) => a.pid - b.pid,
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    user: (a, b) => a.user.localeCompare(b.user, undefined, { sensitivity: "base" }),
+    vram: (a, b) => a.vram_used_bytes - b.vram_used_bytes,
+    // n/a counts as less than any reported compute %.
+    compute: (a, b) => (a.compute_percent ?? -1) - (b.compute_percent ?? -1),
+};
+function sortProcesses(processes, sort) {
+    const compare = compareProcesses[sort.key];
+    const direction = sort.descending ? -1 : 1;
+    return processes.slice().sort((a, b) => direction * compare(a, b) || a.pid - b.pid);
+}
+function processRow(process) {
+    const compute = process.compute_percent === null
+        ? `<span class="muted" title="NVIDIA reported nothing for this second">n/a</span>`
+        : `${process.compute_percent}%`;
+    return `<tr data-testid="process-row">
+      <td class="num">${process.pid}</td>
+      <td title="${escapeHtml(process.command_line)}"><b>${escapeHtml(process.name)}</b></td>
+      <td>${escapeHtml(process.user)}</td>
+      <td class="r num">${gb(process.vram_used_bytes)} GB</td>
+      <td class="r num">${compute}</td>
+    </tr>`;
+}
+function processHeader(column, sort) {
+    const active = column.key === sort.key;
+    const ariaSort = active ? (sort.descending ? "descending" : "ascending") : "none";
+    const arrow = active ? (sort.descending ? " ▼" : " ▲") : "";
+    return `<th${column.numeric ? ' class="r"' : ""} data-sort="${column.key}" aria-sort="${ariaSort}" title="Sort by ${column.label}">${column.label}<span class="arrow">${arrow}</span></th>`;
+}
+function processTable(processes, sort) {
+    if (processes.length === 0) {
+        return `<p class="note" data-testid="no-processes">No GPU Processes are using this Card.</p>`;
+    }
+    const head = PROCESS_COLUMNS.map((column) => processHeader(column, sort)).join("");
+    return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
+    <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
+}
+function cardColumn(card, sort, history) {
     const color = cardColor(card.index);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
     <header class="card-head"><h2>Card ${card.index}</h2>
@@ -86,10 +140,11 @@ function cardColumn(card, history) {
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
     </div>
     ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
+    <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
 }
 const NO_HISTORY = { window_seconds: 3600, times: [], cards: [] };
-export function renderPage(readings, history = NO_HISTORY) {
+export function renderPage(readings, sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY) {
     return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, history)).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, sort, history)).join("")}</div>`;
 }

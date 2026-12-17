@@ -1,12 +1,19 @@
 // Page entry point: poll the server and redraw. Logic lives in render.ts, history.ts and poll.ts.
 import { latestTime, mergeHistory } from "./history.js";
 import { startPolling } from "./poll.js";
-import { renderPage } from "./render.js";
+import { DEFAULT_PROCESS_SORT, nextSort, renderPage } from "./render.js";
 const root = document.getElementById("readings");
 const status = document.getElementById("status");
+// Lives here, outside the pure render, so it survives the once-a-second redraw.
+let processSort = DEFAULT_PROCESS_SORT;
+let latest;
 // The page's copy of the server's history: the whole hour on the first fetch, then only
 // samples newer than the last one it has.
 let history = { window_seconds: 3600, times: [], cards: [] };
+function draw() {
+    if (latest)
+        root.innerHTML = renderPage(latest, processSort, history);
+}
 async function getJson(url) {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok)
@@ -21,11 +28,19 @@ async function fetchReadings() {
     ]);
     return { readings, update };
 }
+root.addEventListener("click", (event) => {
+    const header = event.target.closest("[data-sort]");
+    if (!header)
+        return;
+    processSort = nextSort(processSort, header.dataset.sort);
+    draw();
+});
 startPolling({
     fetchReadings,
     onReadings: ({ readings, update }) => {
+        latest = readings;
         history = mergeHistory(history, update);
-        root.innerHTML = renderPage(readings, history);
+        draw();
         status.hidden = true;
     },
     onError: () => {

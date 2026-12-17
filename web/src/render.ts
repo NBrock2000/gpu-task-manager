@@ -2,7 +2,7 @@
 
 import { latestTime, utilizationSeries } from "./history.ts";
 import type { History, UtilizationPoint } from "./history.ts";
-import type { CardReading, Readings } from "./readings.ts";
+import type { CardReading, GpuProcessReading, Readings } from "./readings.ts";
 
 const GIB = 1024 ** 3;
 
@@ -99,7 +99,75 @@ function utilizationGraph(points: UtilizationPoint[], newest: number | undefined
   </div>`;
 }
 
-function cardColumn(card: CardReading, history: History): string {
+export type ProcessSortKey = "pid" | "name" | "user" | "vram" | "compute";
+
+// Which header the GPU Process tables are sorted by. Kept by the caller (app.ts)
+// so it survives the once-a-second redraw.
+export type ProcessSort = { key: ProcessSortKey; descending: boolean };
+
+export const DEFAULT_PROCESS_SORT: ProcessSort = { key: "vram", descending: true };
+
+const PROCESS_COLUMNS: { key: ProcessSortKey; label: string; numeric: boolean }[] = [
+  { key: "pid", label: "PID", numeric: false },
+  { key: "name", label: "Process", numeric: false },
+  { key: "user", label: "User", numeric: false },
+  { key: "vram", label: "VRAM", numeric: true },
+  { key: "compute", label: "Compute", numeric: true },
+];
+
+// A header clicked again reverses; a new header starts with names A to Z and
+// amounts largest first.
+export function nextSort(current: ProcessSort, key: ProcessSortKey): ProcessSort {
+  if (current.key === key) return { key, descending: !current.descending };
+  return { key, descending: key === "vram" || key === "compute" };
+}
+
+const compareProcesses: Record<ProcessSortKey, (a: GpuProcessReading, b: GpuProcessReading) => number> = {
+  pid: (a, b) => a.pid - b.pid,
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+  user: (a, b) => a.user.localeCompare(b.user, undefined, { sensitivity: "base" }),
+  vram: (a, b) => a.vram_used_bytes - b.vram_used_bytes,
+  // n/a counts as less than any reported compute %.
+  compute: (a, b) => (a.compute_percent ?? -1) - (b.compute_percent ?? -1),
+};
+
+function sortProcesses(processes: GpuProcessReading[], sort: ProcessSort): GpuProcessReading[] {
+  const compare = compareProcesses[sort.key];
+  const direction = sort.descending ? -1 : 1;
+  return processes.slice().sort((a, b) => direction * compare(a, b) || a.pid - b.pid);
+}
+
+function processRow(process: GpuProcessReading): string {
+  const compute =
+    process.compute_percent === null
+      ? `<span class="muted" title="NVIDIA reported nothing for this second">n/a</span>`
+      : `${process.compute_percent}%`;
+  return `<tr data-testid="process-row">
+      <td class="num">${process.pid}</td>
+      <td title="${escapeHtml(process.command_line)}"><b>${escapeHtml(process.name)}</b></td>
+      <td>${escapeHtml(process.user)}</td>
+      <td class="r num">${gb(process.vram_used_bytes)} GB</td>
+      <td class="r num">${compute}</td>
+    </tr>`;
+}
+
+function processHeader(column: (typeof PROCESS_COLUMNS)[number], sort: ProcessSort): string {
+  const active = column.key === sort.key;
+  const ariaSort = active ? (sort.descending ? "descending" : "ascending") : "none";
+  const arrow = active ? (sort.descending ? " ▼" : " ▲") : "";
+  return `<th${column.numeric ? ' class="r"' : ""} data-sort="${column.key}" aria-sort="${ariaSort}" title="Sort by ${column.label}">${column.label}<span class="arrow">${arrow}</span></th>`;
+}
+
+function processTable(processes: GpuProcessReading[], sort: ProcessSort): string {
+  if (processes.length === 0) {
+    return `<p class="note" data-testid="no-processes">No GPU Processes are using this Card.</p>`;
+  }
+  const head = PROCESS_COLUMNS.map((column) => processHeader(column, sort)).join("");
+  return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
+    <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
+}
+
+function cardColumn(card: CardReading, sort: ProcessSort, history: History): string {
   const color = cardColor(card.index);
   return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
     <header class="card-head"><h2>Card ${card.index}</h2>
@@ -109,12 +177,13 @@ function cardColumn(card: CardReading, history: History): string {
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
     </div>
     ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
+    <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
 }
 
 const NO_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };
 
-export function renderPage(readings: Readings, history: History = NO_HISTORY): string {
+export function renderPage(readings: Readings, sort: ProcessSort = DEFAULT_PROCESS_SORT, history: History = NO_HISTORY): string {
   return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, history)).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, sort, history)).join("")}</div>`;
 }

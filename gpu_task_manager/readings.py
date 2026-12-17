@@ -13,6 +13,23 @@ from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
+class GpuProcessReading:
+    """One GPU Process as seen on one Card.
+
+    A process using two Cards appears once in each Card's ``processes``, each
+    with that Card's own VRAM. ``compute_percent`` is None when NVIDIA reported
+    no utilization sample for the process this second.
+    """
+
+    pid: int
+    name: str
+    command_line: str
+    user: str
+    vram_used_bytes: int
+    compute_percent: int | None
+
+
+@dataclass(frozen=True)
 class CardReading:
     """One Card at one moment."""
 
@@ -21,6 +38,7 @@ class CardReading:
     utilization_percent: int
     vram_used_bytes: int
     vram_total_bytes: int
+    processes: tuple[GpuProcessReading, ...] = ()
 
 
 @dataclass(frozen=True)
