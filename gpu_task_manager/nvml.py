@@ -1,42 +1,64 @@
-"""The real readings source: Cards through NVIDIA's NVML, System memory from /proc/meminfo."""
+"""The real readings source: Cards through NVIDIA's NVML, everything else from /proc.
+
+Cards, their VRAM and their GPU Processes come from NVML (the ``pynvml`` module
+of the ``nvidia-ml-py`` package). A GPU Process's name, command line and Linux
+user come from /proc; System memory from /proc/meminfo.
+"""
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from .readings import CardReading, Readings, SystemMemoryReading
+from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 
-MEMINFO_PATH = Path("/proc/meminfo")
+PROC_ROOT = Path("/proc")
+PASSWD_PATH = Path("/etc/passwd")
+MEMINFO_PATH = PROC_ROOT / "meminfo"
+
+# Compute % counts only NVIDIA samples from the last second; older means "n/a".
+SAMPLE_WINDOW_US = 1_000_000
+UNKNOWN = "?"
 
 
 class NvmlReadingsSource:
-    """Reads every Card NVML can see, plus System memory.
+    """Reads every Card NVML can see, its GPU Processes, and System memory.
 
-    ``nvml`` is the ``pynvml`` module (from the ``nvidia-ml-py`` package); tests
-    pass a fake with the same functions.
+    ``nvml`` is the ``pynvml`` module; tests pass a fake with the same functions,
+    a folder shaped like /proc, a passwd file and a fixed clock.
     """
 
-    def __init__(self, nvml: ModuleType | Any | None = None, meminfo_path: Path = MEMINFO_PATH) -> None:
+    def __init__(
+        self,
+        nvml: ModuleType | Any | None = None,
+        proc_root: Path = PROC_ROOT,
+        passwd_path: Path = PASSWD_PATH,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         if nvml is None:
             import pynvml as nvml
         self._nvml = nvml
-        self._meminfo_path = meminfo_path
+        self._proc_root = proc_root
+        self._passwd_path = passwd_path
+        self._clock = clock
         nvml.nvmlInit()
         self._handles = [nvml.nvmlDeviceGetHandleByIndex(i) for i in range(nvml.nvmlDeviceGetCount())]
         self._names = [_text(nvml.nvmlDeviceGetName(h)) for h in self._handles]
 
     def read(self) -> Readings:
+        users = _read_users(self._passwd_path)
         return Readings(
-            system_memory=read_system_memory(self._meminfo_path),
-            cards=tuple(self._read_card(i, h) for i, h in enumerate(self._handles)),
+            system_memory=read_system_memory(self._proc_root / "meminfo"),
+            cards=tuple(self._read_card(i, h, users) for i, h in enumerate(self._handles)),
         )
 
     def close(self) -> None:
         self._nvml.nvmlShutdown()
 
-    def _read_card(self, index: int, handle: Any) -> CardReading:
+    def _read_card(self, index: int, handle: Any, users: dict[int, str]) -> CardReading:
         nvml = self._nvml
         memory = self._memory_info(handle)
         return CardReading(
@@ -45,6 +67,7 @@ class NvmlReadingsSource:
             utilization_percent=int(nvml.nvmlDeviceGetUtilizationRates(handle).gpu),
             vram_used_bytes=int(memory.used),
             vram_total_bytes=int(memory.total),
+            processes=self._read_processes(handle, users),
         )
 
     def _memory_info(self, handle: Any) -> Any:
@@ -59,10 +82,79 @@ class NvmlReadingsSource:
                 pass
         return nvml.nvmlDeviceGetMemoryInfo(handle)
 
+    def _read_processes(self, handle: Any, users: dict[int, str]) -> tuple[GpuProcessReading, ...]:
+        nvml = self._nvml
+        # Like nvidia-smi, list compute and graphics processes; a process that is
+        # both appears once.
+        vram_by_pid: dict[int, int] = {}
+        for process in [
+            *nvml.nvmlDeviceGetComputeRunningProcesses(handle),
+            *nvml.nvmlDeviceGetGraphicsRunningProcesses(handle),
+        ]:
+            # usedGpuMemory is None when NVIDIA can't say.
+            vram_by_pid.setdefault(int(process.pid), int(process.usedGpuMemory or 0))
+        if not vram_by_pid:
+            return ()
+        compute = self._compute_percents(handle)
+        return tuple(
+            self._describe(pid, vram, compute.get(pid), users) for pid, vram in vram_by_pid.items()
+        )
+
+    def _compute_percents(self, handle: Any) -> dict[int, int]:
+        """Each process's newest SM utilization sample from the last second."""
+        nvml = self._nvml
+        since = int(self._clock() * 1_000_000) - SAMPLE_WINDOW_US
+        try:
+            samples = nvml.nvmlDeviceGetProcessUtilization(handle, max(0, since))
+        except nvml.NVMLError:
+            return {}  # NVIDIA had no samples for this window
+        newest: dict[int, Any] = {}
+        for sample in samples:
+            pid = int(sample.pid)
+            if sample.timeStamp > since and (pid not in newest or sample.timeStamp > newest[pid].timeStamp):
+                newest[pid] = sample
+        return {pid: max(0, min(100, int(s.smUtil))) for pid, s in newest.items()}
+
+    def _describe(self, pid: int, vram: int, compute: int | None, users: dict[int, str]) -> GpuProcessReading:
+        folder = self._proc_root / str(pid)
+        try:
+            name = (folder / "comm").read_text(encoding="utf-8", errors="replace").strip()
+            raw = (folder / "cmdline").read_bytes()
+            uid = _uid_from_status((folder / "status").read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            # The process ended between NVML's answer and this read, or /proc hides it.
+            return GpuProcessReading(pid=pid, name=UNKNOWN, command_line="", user=UNKNOWN,
+                                     vram_used_bytes=vram, compute_percent=compute)
+        command_line = raw.rstrip(b"\0").replace(b"\0", b" ").decode("utf-8", errors="replace") or name
+        user = users.get(uid, str(uid)) if uid is not None else UNKNOWN
+        return GpuProcessReading(pid=pid, name=name, command_line=command_line, user=user,
+                                 vram_used_bytes=vram, compute_percent=compute)
+
 
 def _text(value: str | bytes) -> str:
     # Older nvidia-ml-py versions return bytes for names.
     return value.decode() if isinstance(value, bytes) else value
+
+
+def _uid_from_status(status: str) -> int | None:
+    for line in status.splitlines():
+        if line.startswith("Uid:"):
+            return int(line.split()[1])  # real uid
+    return None
+
+
+def _read_users(path: Path) -> dict[int, str]:
+    """uid -> user name from a passwd file."""
+    users: dict[int, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return users
+    for line in lines:
+        fields = line.split(":")
+        if len(fields) >= 3 and fields[2].isdigit():
+            users.setdefault(int(fields[2]), fields[0])
+    return users
 
 
 def read_system_memory(path: Path = MEMINFO_PATH) -> SystemMemoryReading:

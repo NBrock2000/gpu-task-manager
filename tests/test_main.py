@@ -8,7 +8,7 @@ from fake_nvml import FakeCard, FakeNvml
 
 from gpu_task_manager.__main__ import build_server
 
-MEMINFO = Path(__file__).parent / "fixtures" / "meminfo"
+PROC = Path(__file__).parent / "fixtures" / "proc"
 
 
 def free_port() -> int:
@@ -57,7 +57,7 @@ def test_config_source_nvml_serves_the_cards_nvml_reports(tmp_path):
     config.write_text('host = "127.0.0.1"\nport = 0\nsource = "nvml"\n', encoding="utf-8")
     fake = FakeNvml([FakeCard(name="Fake V100", utilization_gpu=55)])
 
-    server = build_server(["--config", str(config)], nvml=fake.module(), meminfo_path=MEMINFO)
+    server = build_server(["--config", str(config)], nvml=fake.module(), proc_root=PROC)
     cards = read_cards(server)
 
     assert [(c["name"], c["utilization_percent"]) for c in cards] == [("Fake V100", 55)]

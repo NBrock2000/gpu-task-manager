@@ -16,11 +16,11 @@ DEFAULT_CONFIG_PATH = Path("config.toml")
 
 
 def build_server(
-    argv: list[str] | None = None, nvml: Any | None = None, meminfo_path: Path | None = None
+    argv: list[str] | None = None, nvml: Any | None = None, proc_root: Path | None = None
 ) -> ThreadingHTTPServer:
     """Build the server from the command line and config file.
 
-    ``nvml`` and ``meminfo_path`` stand in for ``pynvml`` and /proc/meminfo in tests.
+    ``nvml`` and ``proc_root`` stand in for ``pynvml`` and /proc in tests.
     """
     parser = argparse.ArgumentParser(prog="gpu_task_manager", description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH,
@@ -35,9 +35,9 @@ def build_server(
     source_name = args.source or config.source
     source: ReadingsSource
     if source_name == "nvml":
-        from .nvml import MEMINFO_PATH, NvmlReadingsSource
+        from .nvml import PROC_ROOT, NvmlReadingsSource
 
-        source = NvmlReadingsSource(nvml=nvml, meminfo_path=meminfo_path or MEMINFO_PATH)
+        source = NvmlReadingsSource(nvml=nvml, proc_root=proc_root or PROC_ROOT)
     else:
         source = SimulatedReadingsSource()
     server = make_server(source, host=config.host, port=port)

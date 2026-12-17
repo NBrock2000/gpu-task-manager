@@ -6,7 +6,7 @@ its fields between reads to simulate a Card changing.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 GIB = 1024**3
@@ -28,6 +28,17 @@ class FakeCard:
     # v2 (what nvidia-smi shows) does not.
     vram_reserved: int = 0
     supports_memory_v2: bool = True
+    processes: list[FakeProcess] = field(default_factory=list)
+    # Per-process utilization samples NVIDIA keeps: (pid, sm %, timestamp in microseconds).
+    samples: list[tuple[int, int, int]] = field(default_factory=list)
+
+
+@dataclass
+class FakeProcess:
+    pid: int
+    # None when NVIDIA can't say (the real module turns "not available" into None).
+    used_gpu_memory: int | None = 0
+    graphics: bool = False
 
 
 class FakeNvml:
@@ -51,6 +62,9 @@ class FakeNvml:
                 gpu=self._card(h).utilization_gpu, memory=0
             ),
             nvmlDeviceGetMemoryInfo=self._memory,
+            nvmlDeviceGetComputeRunningProcesses=lambda h: self._processes(h, graphics=False),
+            nvmlDeviceGetGraphicsRunningProcesses=lambda h: self._processes(h, graphics=True),
+            nvmlDeviceGetProcessUtilization=self._process_utilization,
         )
 
     def _init(self) -> None:
@@ -91,3 +105,21 @@ class FakeNvml:
             used=card.vram_used + card.vram_reserved,
             free=card.vram_total - card.vram_used - card.vram_reserved,
         )
+
+    def _processes(self, handle: tuple[str, int], graphics: bool) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(pid=p.pid, usedGpuMemory=p.used_gpu_memory)
+            for p in self._card(handle).processes
+            if p.graphics == graphics
+        ]
+
+    def _process_utilization(self, handle: tuple[str, int], timeStamp: int) -> list[SimpleNamespace]:  # noqa: N803
+        samples = [
+            SimpleNamespace(pid=pid, smUtil=sm, memUtil=0, encUtil=0, decUtil=0, timeStamp=ts)
+            for pid, sm, ts in self._card(handle).samples
+            if ts > timeStamp
+        ]
+        if not samples:
+            # The real module raises here when NVIDIA has no samples to give.
+            raise NVMLError("no samples")
+        return samples
