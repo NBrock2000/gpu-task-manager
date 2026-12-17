@@ -1,0 +1,307 @@
+"""Setting a Card's Power limit over HTTP: the power password, the 15-minute unlock,
+and the guard against other sites posting to the page."""
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+from test_server import FIXED, FixedReadingsSource
+
+from gpu_task_manager.power import PowerLimitError
+from gpu_task_manager.power_password import hash_power_password
+from gpu_task_manager.server import make_server
+
+PASSWORD = "let me in"
+PASSWORD_HASH = hash_power_password(PASSWORD)
+
+
+class FakeSetter:
+    def __init__(self, error=None):
+        self.calls = []
+        self.error = error
+
+    def set_power_limit(self, card_index, watts):
+        if self.error:
+            raise PowerLimitError(self.error)
+        self.calls.append((card_index, watts))
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Page:
+    """One browser: keeps the cookie the server sets, like a real browser would."""
+
+    def __init__(self, base):
+        self.base = base
+        self.cookie = None
+
+    def request(self, method, path, body=None, headers=None):
+        data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
+        all_headers = {"Content-Type": "application/json", **(headers or {})}
+        if self.cookie:
+            all_headers["Cookie"] = self.cookie
+        request = urllib.request.Request(self.base + path, data=data, method=method, headers=all_headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                status, response_headers, raw = response.status, response.headers, response.read()
+        except urllib.error.HTTPError as error:
+            status, response_headers, raw = error.code, error.headers, error.read()
+        set_cookie = response_headers.get("Set-Cookie")
+        if set_cookie:
+            self.cookie = set_cookie.split(";", 1)[0]
+        return status, response_headers, json.loads(raw) if raw else None
+
+    def set_limit(self, card, watts, password=None, headers=None):
+        body = {"card": card, "watts": watts}
+        if password is not None:
+            body["password"] = password
+        return self.request("POST", "/api/power-limit", body, headers)
+
+    def unlock_status(self):
+        return self.request("GET", "/api/power-unlock")[2]
+
+
+@pytest.fixture
+def start():
+    servers = []
+
+    def start(setter=None, password_hash=PASSWORD_HASH, clock=None):
+        setter = setter or FakeSetter()
+        clock = clock or Clock()
+        server = make_server(
+            FixedReadingsSource(FIXED), host="127.0.0.1", port=0, clock=clock, sample_interval_seconds=3600,
+            power_limit_setter=setter, power_password_hash=password_hash,
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return Page(f"http://127.0.0.1:{server.server_address[1]}"), setter, clock
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_correct_password_sets_the_power_limit(start):
+    page, setter, _ = start()
+
+    status, _, body = page.set_limit(0, 250, PASSWORD)
+
+    assert status == 200
+    assert setter.calls == [(0, 250)]
+    assert body["power_limit_watts"] == 250
+    assert body["unlocked"] is True
+
+
+def test_missing_password_changes_nothing_and_says_why(start):
+    page, setter, _ = start()
+
+    status, _, body = page.set_limit(0, 250)
+
+    assert status == 401
+    assert setter.calls == []
+    assert "power password" in body["error"]
+    assert body["unlocked"] is False
+
+
+def test_wrong_password_changes_nothing_and_says_why(start):
+    page, setter, _ = start()
+
+    status, headers, body = page.set_limit(0, 250, "guess")
+
+    assert status == 401
+    assert setter.calls == []
+    assert "wrong" in body["error"].lower()
+    assert headers.get("Set-Cookie") is None
+
+
+def test_after_the_password_the_same_browser_needs_none_for_15_minutes(start):
+    page, setter, clock = start()
+    page.set_limit(0, 250, PASSWORD)
+
+    clock.now += 14 * 60
+    assert page.set_limit(0, 200)[0] == 200
+    clock.now += 61
+    status, _, body = page.set_limit(0, 190)
+
+    assert status == 401
+    assert setter.calls == [(0, 250), (0, 200)]
+    assert body["unlocked"] is False
+
+
+def test_the_unlock_belongs_to_that_browser_only(start):
+    page, setter, _ = start()
+    page.set_limit(0, 250, PASSWORD)
+
+    other = Page(page.base)
+    assert other.set_limit(0, 200)[0] == 401
+    assert setter.calls == [(0, 250)]
+
+
+def test_unlock_cookie_is_httponly_strict_and_lasts_15_minutes(start):
+    page, _, _ = start()
+
+    _, headers, _ = page.set_limit(0, 250, PASSWORD)
+
+    cookie = headers["Set-Cookie"]
+    assert "HttpOnly" in cookie
+    assert "SameSite=Strict" in cookie
+    assert "Max-Age=900" in cookie
+    assert "Path=/" in cookie
+
+
+def test_a_made_up_cookie_does_not_unlock(start):
+    page, setter, _ = start()
+    page.cookie = "power_unlock=not-a-real-token"
+
+    assert page.set_limit(0, 250)[0] == 401
+    assert setter.calls == []
+
+
+def test_the_page_can_ask_whether_this_browser_is_unlocked(start):
+    page, _, clock = start()
+    assert page.unlock_status() == {"unlocked": False, "seconds_left": 0}
+
+    page.set_limit(0, 250, PASSWORD)
+    clock.now += 60
+
+    assert page.unlock_status() == {"unlocked": True, "seconds_left": 840}
+
+
+def test_viewing_needs_no_password(start):
+    page, _, _ = start()
+
+    status, _, body = page.request("GET", "/api/readings")
+
+    assert status == 200
+    assert body["cards"][0]["power_limit_watts"] == 180.0
+
+
+@pytest.mark.parametrize("watts", [149, 301])
+def test_watts_outside_the_cards_reported_range_are_refused(start, watts):
+    page, setter, _ = start()
+
+    status, _, body = page.set_limit(0, watts, PASSWORD)
+
+    assert status == 422
+    assert setter.calls == []
+    assert "between 150 and 300 W" in body["error"]
+
+
+def test_a_card_that_does_not_exist_is_refused(start):
+    page, setter, _ = start()
+
+    status, _, body = page.set_limit(3, 200, PASSWORD)
+
+    assert status == 422
+    assert setter.calls == []
+    assert "Card 3" in body["error"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"card": 0},
+        {"watts": 200},
+        {"card": "0", "watts": 200},
+        {"card": 0, "watts": 200.5},
+        {"card": 0, "watts": True},
+        {"card": 0, "watts": 200, "password": 5},
+        [0, 200],
+    ],
+)
+def test_requests_that_are_not_a_card_and_whole_watts_are_refused(start, body):
+    page, setter, _ = start()
+
+    status, _, response = page.request("POST", "/api/power-limit", body)
+
+    assert status == 400
+    assert setter.calls == []
+    assert response["error"]
+
+
+def test_a_body_that_is_not_json_is_refused(start):
+    page, setter, _ = start()
+
+    status, _, _ = page.request("POST", "/api/power-limit", b"card=0&watts=200")
+
+    assert status == 400
+    assert setter.calls == []
+
+
+def test_the_helpers_refusal_reaches_the_page(start):
+    page, _, _ = start(setter=FakeSetter(error="nvidia-smi could not set Card 0's Power limit: Insufficient Permissions"))
+
+    status, _, body = page.set_limit(0, 200, PASSWORD)
+
+    assert status == 502
+    assert "Insufficient Permissions" in body["error"]
+
+
+def test_without_a_power_password_nothing_can_be_changed(start):
+    page, setter, _ = start(password_hash=None)
+
+    status, _, body = page.set_limit(0, 200, "")
+
+    assert status == 503
+    assert setter.calls == []
+    assert "install.sh" in body["error"]
+
+
+# Other sites a browser visits must not be able to change a Power limit.
+
+def test_a_form_post_from_another_site_is_refused(start):
+    page, setter, _ = start()
+
+    status, _, _ = page.set_limit(0, 200, PASSWORD, headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+    assert status == 415
+    assert setter.calls == []
+
+
+def test_a_post_from_another_origin_is_refused_even_when_unlocked(start):
+    page, setter, _ = start()
+    page.set_limit(0, 250, PASSWORD)
+
+    status, _, _ = page.set_limit(0, 200, headers={"Origin": "http://evil.example"})
+
+    assert status == 403
+    assert setter.calls == [(0, 250)]
+
+
+def test_a_cross_site_fetch_is_refused(start):
+    page, setter, _ = start()
+
+    status, _, _ = page.set_limit(0, 200, PASSWORD, headers={"Sec-Fetch-Site": "cross-site"})
+
+    assert status == 403
+    assert setter.calls == []
+
+
+def test_a_post_from_the_page_itself_is_allowed(start):
+    page, setter, _ = start()
+    origin = page.base
+
+    status, _, _ = page.set_limit(0, 200, PASSWORD, headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"})
+
+    assert status == 200
+    assert setter.calls == [(0, 200)]
+
+
+def test_a_right_password_unlocks_even_when_the_watts_are_refused(start):
+    page, setter, _ = start()
+
+    status, _, body = page.set_limit(0, 400, PASSWORD)
+
+    assert status == 422
+    assert body["unlocked"] is True
+    assert page.set_limit(0, 200)[0] == 200
+    assert setter.calls == [(0, 200)]

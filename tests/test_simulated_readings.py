@@ -96,3 +96,28 @@ def test_simulated_compute_percent_is_sometimes_unreported():
     assert None in values
     reported = [v for v in values if v is not None]
     assert reported and all(0 <= v <= 100 for v in reported)
+
+
+def test_setting_a_simulated_cards_power_limit_changes_only_that_cards_live_limit():
+    source = SimulatedReadingsSource(seed=1)
+
+    source.set_power_limit(1, 250)
+
+    cards = source.read().cards
+    assert cards[1].power_limit_watts == 250
+    assert cards[0].power_limit_watts == 180
+    for _ in range(50):
+        assert all(card.power_draw_watts <= card.power_limit_watts for card in source.read().cards)
+
+
+def test_simulated_power_limit_outside_the_cards_range_is_refused():
+    import pytest
+
+    from gpu_task_manager.power import PowerLimitError
+
+    source = SimulatedReadingsSource(seed=1)
+    with pytest.raises(PowerLimitError, match="between 150 and 300 W"):
+        source.set_power_limit(0, 301)
+    with pytest.raises(PowerLimitError, match="no Card 5"):
+        source.set_power_limit(5, 200)
+    assert source.read().cards[0].power_limit_watts == 180

@@ -1,12 +1,15 @@
 import json
 import socket
 import threading
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 from fake_nvml import FakeCard, FakeNvml
 
-from gpu_task_manager.__main__ import build_server
+from gpu_task_manager.__main__ import SIMULATED_POWER_PASSWORD, build_server
+from gpu_task_manager.power_password import hash_power_password
 
 PROC = Path(__file__).parent / "fixtures" / "proc"
 
@@ -98,3 +101,63 @@ def test_temperature_thresholds_from_the_config_file_reach_the_page(tmp_path):
     server = build_server(["--config", local_config(tmp_path, "[temperature.gpu]\namber_c = 60\n")])
     thresholds = get_readings(server)["temperature_thresholds"]
     assert thresholds["gpu"] == {"amber_c": 60, "red_c": 85}
+
+
+def post_power_limit(server, card, watts, password):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{server.server_address[1]}/api/power-limit",
+        data=json.dumps({"card": card, "watts": watts, "password": password}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def serving(server):
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_simulated_cards_power_limit_can_be_set_with_the_simulated_power_password(tmp_path):
+    server = serving(build_server(["--config", local_config(tmp_path)]))
+    try:
+        status, _ = post_power_limit(server, 1, 250, SIMULATED_POWER_PASSWORD)
+        assert status == 200
+        url = f"http://127.0.0.1:{server.server_address[1]}/api/readings"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                cards = json.loads(response.read())["cards"]
+            if cards[1]["power_limit_watts"] == 250:
+                break
+            time.sleep(0.05)
+        assert [card["power_limit_watts"] for card in cards] == [180, 250]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_power_password_file_next_to_the_config_file_is_used(tmp_path):
+    (tmp_path / "power-password").write_text(hash_power_password("from the file") + "\n", encoding="utf-8")
+    server = serving(build_server(["--config", local_config(tmp_path)]))
+    try:
+        assert post_power_limit(server, 0, 200, SIMULATED_POWER_PASSWORD)[0] == 401
+        assert post_power_limit(server, 0, 200, "from the file")[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_real_cards_without_a_power_password_cannot_be_changed(tmp_path):
+    config = local_config(tmp_path, 'source = "nvml"\n')
+    server = serving(build_server(["--config", config], nvml=FakeNvml([FakeCard()]).module(), proc_root=PROC))
+    try:
+        status, body = post_power_limit(server, 0, 200, SIMULATED_POWER_PASSWORD)
+        assert status == 503
+        assert "install.sh" in body["error"]
+    finally:
+        server.shutdown()
+        server.server_close()

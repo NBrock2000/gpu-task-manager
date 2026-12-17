@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterable
 
+from .power import PowerLimitError
 from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 
 GIB = 1024**3
@@ -77,6 +78,18 @@ class SimulatedReadingsSource:
         self._vram_fraction = [self._rng.uniform(0.2, 0.7) for _ in range(card_count)]
         self._temperature = [self._rng.uniform(40, 60) for _ in range(card_count)]
         self._system_fraction = self._rng.uniform(0.2, 0.5)
+        self._power_limit = [POWER_LIMIT_WATTS] * card_count
+
+    def set_power_limit(self, card_index: int, watts: int) -> None:
+        """Change a simulated Card's live Power limit (the ``PowerLimitSetter`` for local runs)."""
+        if not 0 <= card_index < len(self._power_limit):
+            raise PowerLimitError(f"There is no Card {card_index} on this Machine.")
+        if not POWER_LIMIT_MIN_WATTS <= watts <= POWER_LIMIT_MAX_WATTS:
+            raise PowerLimitError(
+                f"Card {card_index}'s Power limit must be between {POWER_LIMIT_MIN_WATTS:g} and "
+                f"{POWER_LIMIT_MAX_WATTS:g} W, not {watts} W."
+            )
+        self._power_limit[card_index] = float(watts)
 
     def _processes(self, card_index: int, card_vram_used: int) -> tuple[GpuProcessReading, ...]:
         rng = self._rng
@@ -129,8 +142,9 @@ class SimulatedReadingsSource:
             vram_temperature = min(84, gpu_temperature + rng.randint(2, 4))
 
         wanted_power = IDLE_POWER_WATTS + (FULL_LOAD_POWER_WATTS - IDLE_POWER_WATTS) * utilization / 100
-        power_capped = wanted_power >= POWER_LIMIT_WATTS
-        power_draw = round(min(wanted_power, POWER_LIMIT_WATTS) * rng.uniform(0.97, 1.0), 1)
+        power_limit = self._power_limit[index]
+        power_capped = wanted_power >= power_limit
+        power_draw = round(min(wanted_power, power_limit) * rng.uniform(0.97, 1.0), 1)
 
         if hot:
             sm_clock = SM_CLOCK_THERMAL_MHZ
@@ -151,7 +165,7 @@ class SimulatedReadingsSource:
             gpu_temperature_c=gpu_temperature,
             vram_temperature_c=vram_temperature,
             power_draw_watts=max(power_draw, 1.0),
-            power_limit_watts=POWER_LIMIT_WATTS,
+            power_limit_watts=power_limit,
             power_limit_min_watts=POWER_LIMIT_MIN_WATTS,
             power_limit_max_watts=POWER_LIMIT_MAX_WATTS,
             sm_clock_mhz=sm_clock,
