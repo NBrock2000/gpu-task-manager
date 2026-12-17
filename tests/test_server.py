@@ -5,7 +5,7 @@ import urllib.request
 
 import pytest
 
-from gpu_task_manager.readings import CardReading, Readings, SystemMemoryReading
+from gpu_task_manager.readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 from gpu_task_manager.server import make_server
 from gpu_task_manager.simulated import SimulatedReadingsSource
 
@@ -27,6 +27,16 @@ FIXED = Readings(
             utilization_percent=42,
             vram_used_bytes=8,
             vram_total_bytes=32,
+            processes=(
+                GpuProcessReading(
+                    pid=4242,
+                    name="python3",
+                    command_line="python3 train.py",
+                    user="nathan",
+                    vram_used_bytes=6,
+                    compute_percent=None,
+                ),
+            ),
         ),
     ),
 )
@@ -68,6 +78,16 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
                 "utilization_percent": 42,
                 "vram_used_bytes": 8,
                 "vram_total_bytes": 32,
+                "processes": [
+                    {
+                        "pid": 4242,
+                        "name": "python3",
+                        "command_line": "python3 train.py",
+                        "user": "nathan",
+                        "vram_used_bytes": 6,
+                        "compute_percent": None,
+                    }
+                ],
             }
         ],
     }
