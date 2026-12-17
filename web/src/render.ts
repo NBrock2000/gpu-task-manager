@@ -2,7 +2,7 @@
 
 import { latestTime, utilizationSeries } from "./history.ts";
 import type { History, UtilizationPoint } from "./history.ts";
-import type { CardReading, GpuProcessReading, Readings } from "./readings.ts";
+import type { CardReading, GpuProcessReading, Readings, TemperatureThresholds, Threshold } from "./readings.ts";
 
 const GIB = 1024 ** 3;
 
@@ -21,11 +21,19 @@ const cardColor = (index: number): string => `var(--card${index % 2})`;
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
-function gauge(testId: string, percent: number, color: string, value: string, label: string): string {
+type TemperatureLevel = "ok" | "amber" | "red";
+
+const temperatureLevel = (celsius: number, threshold: Threshold): TemperatureLevel =>
+  celsius >= threshold.red_c ? "red" : celsius >= threshold.amber_c ? "amber" : "ok";
+
+const LEVEL_COLORS: Record<TemperatureLevel, string> = { ok: "var(--ok)", amber: "var(--warn)", red: "var(--crit)" };
+
+function gauge(testId: string, percent: number, color: string, value: string, label: string, level?: TemperatureLevel): string {
   const radius = 40;
   const arc = Math.PI * radius;
   const filled = (clamp(percent, 0, 100) / 100) * arc;
-  return `<div class="gauge" data-testid="${testId}">
+  const levelAttr = level ? ` data-level="${level}"` : "";
+  return `<div class="gauge" data-testid="${testId}"${levelAttr}>
     <svg viewBox="0 0 100 62" role="img" aria-label="${label}: ${value}">
       <path d="M10,55 A40,40 0 0 1 90,55" fill="none" stroke="var(--track)" stroke-width="9" stroke-linecap="round"/>
       <path d="M10,55 A40,40 0 0 1 90,55" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${filled.toFixed(2)} ${arc.toFixed(2)}"/>
@@ -99,6 +107,17 @@ function utilizationGraph(points: UtilizationPoint[], newest: number | undefined
   </div>`;
 }
 
+// Temperature gauges run from 0 to 100 °C; the color carries the alert.
+function temperatureGauge(testId: string, celsius: number, threshold: Threshold, label: string): string {
+  const level = temperatureLevel(celsius, threshold);
+  return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
+}
+
+const thermalThrottleBadge = (card: CardReading): string =>
+  card.thermal_throttle
+    ? `<span class="badge" data-testid="thermal-throttle" title="This Card is slowing itself down because it is too hot">Thermal throttle</span>`
+    : "";
+
 export type ProcessSortKey = "pid" | "name" | "user" | "vram" | "compute";
 
 // Which header the GPU Process tables are sorted by. Kept by the caller (app.ts)
@@ -167,14 +186,25 @@ function processTable(processes: GpuProcessReading[], sort: ProcessSort): string
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
 
-function cardColumn(card: CardReading, sort: ProcessSort, history: History): string {
+function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: ProcessSort, history: History): string {
   const color = cardColor(card.index);
+  const powerLimit = Math.round(card.power_limit_watts);
   return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
     <header class="card-head"><h2>Card ${card.index}</h2>
-      <span class="muted">${escapeHtml(card.name)}</span></header>
+      <span class="muted">${escapeHtml(card.name)}</span>${thermalThrottleBadge(card)}</header>
     <div class="gauges">
       ${gauge("gauge-utilization", card.utilization_percent, color, `${card.utilization_percent}%`, "Utilization")}
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
+      ${temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp")}
+      ${temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp")}
+    </div>
+    <div class="card-rows">
+      <div data-testid="card-power">
+        <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
+        <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
+      </div>
+      <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
+        <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
     </div>
     ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
     <div class="card-processes">${processTable(card.processes, sort)}</div>
@@ -183,7 +213,14 @@ function cardColumn(card: CardReading, sort: ProcessSort, history: History): str
 
 const NO_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };
 
-export function renderPage(readings: Readings, sort: ProcessSort = DEFAULT_PROCESS_SORT, history: History = NO_HISTORY): string {
+export type RenderOptions = {
+  // How the GPU Process tables are sorted (default: VRAM, largest first).
+  sort?: ProcessSort;
+  // The page's copy of the server's history, for the utilization graphs (default: none yet).
+  history?: History;
+}
+
+export function renderPage(readings: Readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY }: RenderOptions = {}): string {
   return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, sort, history)).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort, history)).join("")}</div>`;
 }

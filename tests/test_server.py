@@ -6,6 +6,7 @@ import urllib.request
 
 import pytest
 
+from gpu_task_manager.config import TemperatureThresholds, Threshold
 from gpu_task_manager.readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 from gpu_task_manager.server import make_server
 from gpu_task_manager.simulated import SimulatedReadingsSource
@@ -28,6 +29,15 @@ FIXED = Readings(
             utilization_percent=42,
             vram_used_bytes=8,
             vram_total_bytes=32,
+            gpu_temperature_c=61,
+            vram_temperature_c=64,
+            power_draw_watts=142.5,
+            power_limit_watts=180.0,
+            power_limit_min_watts=150.0,
+            power_limit_max_watts=300.0,
+            sm_clock_mhz=1530,
+            memory_clock_mhz=877,
+            thermal_throttle=False,
             processes=(
                 GpuProcessReading(
                     pid=4242,
@@ -79,6 +89,15 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
                 "utilization_percent": 42,
                 "vram_used_bytes": 8,
                 "vram_total_bytes": 32,
+                "gpu_temperature_c": 61,
+                "vram_temperature_c": 64,
+                "power_draw_watts": 142.5,
+                "power_limit_watts": 180.0,
+                "power_limit_min_watts": 150.0,
+                "power_limit_max_watts": 300.0,
+                "sm_clock_mhz": 1530,
+                "memory_clock_mhz": 877,
+                "thermal_throttle": False,
                 "processes": [
                     {
                         "pid": 4242,
@@ -91,6 +110,21 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
                 ],
             }
         ],
+        "temperature_thresholds": {
+            "gpu": {"amber_c": 75, "red_c": 85},
+            "vram": {"amber_c": 85, "red_c": 95},
+        },
+    }
+
+
+def test_readings_endpoint_carries_the_temperature_thresholds_it_was_given(serve):
+    thresholds = TemperatureThresholds(gpu=Threshold(amber_c=70, red_c=80), vram=Threshold(amber_c=90, red_c=100))
+    server_url = serve(FixedReadingsSource(FIXED), temperature_thresholds=thresholds)
+    body = json.loads(get(server_url + "/api/readings")[2])
+
+    assert body["temperature_thresholds"] == {
+        "gpu": {"amber_c": 70, "red_c": 80},
+        "vram": {"amber_c": 90, "red_c": 100},
     }
 
 

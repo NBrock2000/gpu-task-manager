@@ -17,7 +17,7 @@ let latest: Readings | undefined;
 let history: History = { window_seconds: 3600, times: [], cards: [] };
 
 function draw(): void {
-  if (latest) root.innerHTML = renderPage(latest, processSort, history);
+  if (latest) root.innerHTML = renderPage(latest, { sort: processSort, history });
 }
 
 async function getJson<T>(url: string): Promise<T> {

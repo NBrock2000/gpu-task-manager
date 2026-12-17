@@ -12,7 +12,7 @@ let latest;
 let history = { window_seconds: 3600, times: [], cards: [] };
 function draw() {
     if (latest)
-        root.innerHTML = renderPage(latest, processSort, history);
+        root.innerHTML = renderPage(latest, { sort: processSort, history });
 }
 async function getJson(url) {
     const response = await fetch(url, { cache: "no-store" });

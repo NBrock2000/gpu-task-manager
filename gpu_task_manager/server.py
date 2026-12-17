@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .history import SAMPLE_INTERVAL_SECONDS, History, start_sampling
+from .config import TemperatureThresholds
 from .readings import ReadingsSource
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -44,6 +45,7 @@ def make_server(
     source: ReadingsSource,
     host: str,
     port: int,
+    temperature_thresholds: TemperatureThresholds = TemperatureThresholds(),
     *,
     clock: Callable[[], float] = time.time,
     sample_interval_seconds: float = SAMPLE_INTERVAL_SECONDS,
@@ -51,7 +53,9 @@ def make_server(
     """Build (but don't start serving) a server that samples ``source``.
 
     Sampling starts here, so history builds up from the moment the server
-    exists; ``server_close()`` stops it.
+    exists; ``server_close()`` stops it. Each readings response also carries
+    ``temperature_thresholds`` from the config file, so the page colors
+    temperatures without a second request.
     """
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
@@ -61,7 +65,9 @@ def make_server(
             url = urlsplit(self.path)
             path = url.path
             if path == "/api/readings":
-                self._send_json(history.read().to_json())
+                payload = history.read().to_json()
+                payload["temperature_thresholds"] = temperature_thresholds.to_json()
+                self._send_json(payload)
                 return
             if path == "/api/history":
                 since = parse_qs(url.query).get("since", [None])[-1]
