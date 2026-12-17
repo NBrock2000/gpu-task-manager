@@ -11,7 +11,21 @@ from types import SimpleNamespace
 
 GIB = 1024**3
 
-nvmlMemory_v2 = 33554472  # same value as the real constant
+# Same values as the real module's constants.
+nvmlMemory_v2 = 33554472
+NVML_TEMPERATURE_GPU = 0
+NVML_CLOCK_SM = 1
+NVML_CLOCK_MEM = 2
+NVML_FI_DEV_MEMORY_TEMP = 82
+NVML_VALUE_TYPE_UNSIGNED_INT = 1
+NVML_SUCCESS = 0
+NVML_ERROR_NOT_SUPPORTED = 3
+nvmlClocksEventReasonGpuIdle = 0x1
+nvmlClocksEventReasonSwPowerCap = 0x4
+nvmlClocksEventReasonHwSlowdown = 0x8
+nvmlClocksEventReasonSwThermalSlowdown = 0x20
+nvmlClocksEventReasonHwThermalSlowdown = 0x40
+nvmlClocksEventReasonHwPowerBrakeSlowdown = 0x80
 
 
 class NVMLError(Exception):
@@ -28,6 +42,15 @@ class FakeCard:
     # v2 (what nvidia-smi shows) does not.
     vram_reserved: int = 0
     supports_memory_v2: bool = True
+    gpu_temperature_c: int = 40
+    memory_temperature_c: int | None = 42  # None: the Card doesn't report it
+    power_usage_mw: int = 50_000
+    power_limit_mw: int = 180_000
+    power_limit_min_mw: int = 150_000
+    power_limit_max_mw: int = 300_000
+    sm_clock_mhz: int = 1530
+    memory_clock_mhz: int = 877
+    clocks_event_reasons: int = 0
     processes: list[FakeProcess] = field(default_factory=list)
     # Per-process utilization samples NVIDIA keeps: (pid, sm %, timestamp in microseconds).
     samples: list[tuple[int, int, int]] = field(default_factory=list)
@@ -62,6 +85,22 @@ class FakeNvml:
                 gpu=self._card(h).utilization_gpu, memory=0
             ),
             nvmlDeviceGetMemoryInfo=self._memory,
+            NVML_TEMPERATURE_GPU=NVML_TEMPERATURE_GPU,
+            NVML_CLOCK_SM=NVML_CLOCK_SM,
+            NVML_CLOCK_MEM=NVML_CLOCK_MEM,
+            NVML_FI_DEV_MEMORY_TEMP=NVML_FI_DEV_MEMORY_TEMP,
+            NVML_SUCCESS=NVML_SUCCESS,
+            nvmlClocksEventReasonSwThermalSlowdown=nvmlClocksEventReasonSwThermalSlowdown,
+            nvmlClocksEventReasonHwThermalSlowdown=nvmlClocksEventReasonHwThermalSlowdown,
+            nvmlDeviceGetTemperature=self._temperature,
+            nvmlDeviceGetFieldValues=self._field_values,
+            nvmlDeviceGetPowerUsage=lambda h: self._card(h).power_usage_mw,
+            nvmlDeviceGetPowerManagementLimit=lambda h: self._card(h).power_limit_mw,
+            nvmlDeviceGetPowerManagementLimitConstraints=lambda h: [
+                self._card(h).power_limit_min_mw, self._card(h).power_limit_max_mw
+            ],
+            nvmlDeviceGetClockInfo=self._clock,
+            nvmlDeviceGetCurrentClocksEventReasons=lambda h: self._card(h).clocks_event_reasons,
             nvmlDeviceGetComputeRunningProcesses=lambda h: self._processes(h, graphics=False),
             nvmlDeviceGetGraphicsRunningProcesses=lambda h: self._processes(h, graphics=True),
             nvmlDeviceGetProcessUtilization=self._process_utilization,
@@ -123,3 +162,25 @@ class FakeNvml:
             # The real module raises here when NVIDIA has no samples to give.
             raise NVMLError("no samples")
         return samples
+
+    def _temperature(self, handle: tuple[str, int], sensor: int) -> int:
+        if sensor != NVML_TEMPERATURE_GPU:
+            raise NVMLError("invalid sensor")
+        return self._card(handle).gpu_temperature_c
+
+    def _clock(self, handle: tuple[str, int], clock_type: int) -> int:
+        card = self._card(handle)
+        return {NVML_CLOCK_SM: card.sm_clock_mhz, NVML_CLOCK_MEM: card.memory_clock_mhz}[clock_type]
+
+    def _field_values(self, handle: tuple[str, int], field_ids: list[int]) -> list[SimpleNamespace]:
+        card = self._card(handle)
+        values = []
+        for field_id in field_ids:
+            value = card.memory_temperature_c if field_id == NVML_FI_DEV_MEMORY_TEMP else None
+            values.append(SimpleNamespace(
+                fieldId=field_id,
+                nvmlReturn=NVML_ERROR_NOT_SUPPORTED if value is None else NVML_SUCCESS,
+                valueType=NVML_VALUE_TYPE_UNSIGNED_INT,
+                value=SimpleNamespace(dVal=0.0, uiVal=value or 0, ulVal=0, ullVal=0, sllVal=0, siVal=0, usVal=0),
+            ))
+        return values

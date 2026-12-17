@@ -28,6 +28,8 @@ def build_server(
     parser.add_argument("--port", type=int, help="port to listen on; overrides the config file")
     parser.add_argument("--source", choices=SOURCES,
                         help="where readings come from; overrides the config file")
+    parser.add_argument("--simulate-hot-card", type=int, action="append", default=[], metavar="N",
+                        help="make simulated Card N overheat and report Thermal throttle (repeatable)")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
@@ -39,8 +41,9 @@ def build_server(
 
         source = NvmlReadingsSource(nvml=nvml, proc_root=proc_root or PROC_ROOT)
     else:
-        source = SimulatedReadingsSource()
-    server = make_server(source, host=config.host, port=port)
+        source = SimulatedReadingsSource(hot_cards=args.simulate_hot_card)
+    server = make_server(source, host=config.host, port=port,
+                         temperature_thresholds=config.temperature_thresholds)
     server.source_name = source_name  # type: ignore[attr-defined]  # for the startup line
     return server
 

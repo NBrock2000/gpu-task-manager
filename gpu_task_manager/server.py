@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .config import TemperatureThresholds
 from .readings import ReadingsSource
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -25,14 +26,25 @@ _CONTENT_TYPES = {
 }
 
 
-def make_server(source: ReadingsSource, host: str, port: int) -> ThreadingHTTPServer:
-    """Build (but don't start) a server that reads from ``source``."""
+def make_server(
+    source: ReadingsSource,
+    host: str,
+    port: int,
+    temperature_thresholds: TemperatureThresholds = TemperatureThresholds(),
+) -> ThreadingHTTPServer:
+    """Build (but don't start) a server that reads from ``source``.
+
+    Each readings response also carries ``temperature_thresholds`` from the
+    config file, so the page colors temperatures without a second request.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
             path = urlsplit(self.path).path
             if path == "/api/readings":
-                body = json.dumps(source.read().to_json()).encode("utf-8")
+                payload = source.read().to_json()
+                payload["temperature_thresholds"] = temperature_thresholds.to_json()
+                body = json.dumps(payload).encode("utf-8")
                 self._send(HTTPStatus.OK, "application/json", body, cache=False)
                 return
             name = "index.html" if path == "/" else path.removeprefix("/")

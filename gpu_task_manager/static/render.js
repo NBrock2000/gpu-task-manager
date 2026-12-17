@@ -8,11 +8,14 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 // Card 0 and 1 have their own colors; any further Cards cycle through them.
 const cardColor = (index) => `var(--card${index % 2})`;
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-function gauge(testId, percent, color, value, label) {
+const temperatureLevel = (celsius, threshold) => celsius >= threshold.red_c ? "red" : celsius >= threshold.amber_c ? "amber" : "ok";
+const LEVEL_COLORS = { ok: "var(--ok)", amber: "var(--warn)", red: "var(--crit)" };
+function gauge(testId, percent, color, value, label, level) {
     const radius = 40;
     const arc = Math.PI * radius;
     const filled = (clamp(percent, 0, 100) / 100) * arc;
-    return `<div class="gauge" data-testid="${testId}">
+    const levelAttr = level ? ` data-level="${level}"` : "";
+    return `<div class="gauge" data-testid="${testId}"${levelAttr}>
     <svg viewBox="0 0 100 62" role="img" aria-label="${label}: ${value}">
       <path d="M10,55 A40,40 0 0 1 90,55" fill="none" stroke="var(--track)" stroke-width="9" stroke-linecap="round"/>
       <path d="M10,55 A40,40 0 0 1 90,55" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${filled.toFixed(2)} ${arc.toFixed(2)}"/>
@@ -41,6 +44,14 @@ function topStrip(readings) {
     </div>
   </section>`;
 }
+// Temperature gauges run from 0 to 100 °C; the color carries the alert.
+function temperatureGauge(testId, celsius, threshold, label) {
+    const level = temperatureLevel(celsius, threshold);
+    return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
+}
+const thermalThrottleBadge = (card) => card.thermal_throttle
+    ? `<span class="badge" data-testid="thermal-throttle" title="This Card is slowing itself down because it is too hot">Thermal throttle</span>`
+    : "";
 export const DEFAULT_PROCESS_SORT = { key: "vram", descending: true };
 const PROCESS_COLUMNS = [
     { key: "pid", label: "PID", numeric: false },
@@ -95,19 +106,30 @@ function processTable(processes, sort) {
     return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
-function cardColumn(card, sort) {
+function cardColumn(card, thresholds, sort) {
     const color = cardColor(card.index);
+    const powerLimit = Math.round(card.power_limit_watts);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
     <header class="card-head"><h2>Card ${card.index}</h2>
-      <span class="muted">${escapeHtml(card.name)}</span></header>
+      <span class="muted">${escapeHtml(card.name)}</span>${thermalThrottleBadge(card)}</header>
     <div class="gauges">
       ${gauge("gauge-utilization", card.utilization_percent, color, `${card.utilization_percent}%`, "Utilization")}
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
+      ${temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp")}
+      ${temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp")}
+    </div>
+    <div class="card-rows">
+      <div data-testid="card-power">
+        <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
+        <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
+      </div>
+      <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
+        <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
     </div>
     <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
 }
 export function renderPage(readings, sort = DEFAULT_PROCESS_SORT) {
     return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, sort)).join("")}</div>`;
+  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort)).join("")}</div>`;
 }

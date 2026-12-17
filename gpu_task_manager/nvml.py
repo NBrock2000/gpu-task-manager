@@ -19,6 +19,9 @@ PROC_ROOT = Path("/proc")
 PASSWD_PATH = Path("/etc/passwd")
 MEMINFO_PATH = PROC_ROOT / "meminfo"
 
+# NVML field value types -> which member of the value union holds the number.
+_VALUE_MEMBERS = {0: "dVal", 1: "uiVal", 2: "ulVal", 3: "ullVal", 4: "sllVal", 5: "siVal", 6: "usVal"}
+
 # Compute % counts only NVIDIA samples from the last second; older means "n/a".
 SAMPLE_WINDOW_US = 1_000_000
 UNKNOWN = "?"
@@ -61,14 +64,43 @@ class NvmlReadingsSource:
     def _read_card(self, index: int, handle: Any, users: dict[int, str]) -> CardReading:
         nvml = self._nvml
         memory = self._memory_info(handle)
+        power_min_mw, power_max_mw = nvml.nvmlDeviceGetPowerManagementLimitConstraints(handle)
         return CardReading(
             index=index,
             name=self._names[index],
             utilization_percent=int(nvml.nvmlDeviceGetUtilizationRates(handle).gpu),
             vram_used_bytes=int(memory.used),
             vram_total_bytes=int(memory.total),
+            gpu_temperature_c=int(nvml.nvmlDeviceGetTemperature(handle, nvml.NVML_TEMPERATURE_GPU)),
+            vram_temperature_c=self._vram_temperature(handle),
+            # NVML speaks milliwatts; nvidia-smi shows watts.
+            power_draw_watts=round(nvml.nvmlDeviceGetPowerUsage(handle) / 1000, 1),
+            # The management limit is what `nvidia-smi -pl` sets ("Current Power Limit").
+            power_limit_watts=round(nvml.nvmlDeviceGetPowerManagementLimit(handle) / 1000, 1),
+            power_limit_min_watts=round(power_min_mw / 1000, 1),
+            power_limit_max_watts=round(power_max_mw / 1000, 1),
+            sm_clock_mhz=int(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_SM)),
+            memory_clock_mhz=int(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_MEM)),
+            thermal_throttle=self._thermal_throttle(handle),
             processes=self._read_processes(handle, users),
         )
+
+    def _vram_temperature(self, handle: Any) -> int:
+        """HBM temperature (nvidia-smi's "Memory Current Temp"); 0 if the Card doesn't report it."""
+        nvml = self._nvml
+        (field,) = nvml.nvmlDeviceGetFieldValues(handle, [nvml.NVML_FI_DEV_MEMORY_TEMP])
+        if field.nvmlReturn != nvml.NVML_SUCCESS:
+            return 0
+        return int(getattr(field.value, _VALUE_MEMBERS.get(field.valueType, "uiVal")))
+
+    def _thermal_throttle(self, handle: Any) -> bool:
+        """Only thermal slowdown counts; the Power limit (SwPowerCap) and the
+        ambiguous HwSlowdown (thermal or external power brake) do not."""
+        nvml = self._nvml
+        # nvidia-ml-py renamed "throttle reasons" to "clocks event reasons".
+        get_reasons = getattr(nvml, "nvmlDeviceGetCurrentClocksEventReasons", None)             or nvml.nvmlDeviceGetCurrentClocksThrottleReasons
+        thermal = nvml.nvmlClocksEventReasonSwThermalSlowdown | nvml.nvmlClocksEventReasonHwThermalSlowdown
+        return bool(get_reasons(handle) & thermal)
 
     def _memory_info(self, handle: Any) -> Any:
         # The v2 call leaves out memory the driver reserves for itself, which is

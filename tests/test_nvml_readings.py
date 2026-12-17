@@ -1,9 +1,18 @@
 from pathlib import Path
 
-from fake_nvml import GIB, FakeCard, FakeNvml, FakeProcess
+from fake_nvml import (
+    GIB,
+    FakeCard,
+    FakeNvml,
+    FakeProcess,
+    nvmlClocksEventReasonHwSlowdown,
+    nvmlClocksEventReasonHwThermalSlowdown,
+    nvmlClocksEventReasonSwPowerCap,
+    nvmlClocksEventReasonSwThermalSlowdown,
+)
 
 from gpu_task_manager.nvml import NvmlReadingsSource, read_system_memory
-from gpu_task_manager.readings import CardReading, GpuProcessReading, ReadingsSource
+from gpu_task_manager.readings import GpuProcessReading, ReadingsSource
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROC = FIXTURES / "proc"
@@ -27,12 +36,11 @@ def test_reports_every_card_nvml_sees_with_its_readings():
 
     readings = source.read()
 
-    assert readings.cards == (
-        CardReading(index=0, name="Tesla V100-SXM2-32GB", utilization_percent=37,
-                    vram_used_bytes=5 * GIB, vram_total_bytes=32 * GIB),
-        CardReading(index=1, name="Tesla V100-SXM2-32GB", utilization_percent=0,
-                    vram_used_bytes=1 * GIB, vram_total_bytes=32 * GIB),
-    )
+    assert [(c.index, c.name, c.utilization_percent, c.vram_used_bytes, c.vram_total_bytes)
+            for c in readings.cards] == [
+        (0, "Tesla V100-SXM2-32GB", 37, 5 * GIB, 32 * GIB),
+        (1, "Tesla V100-SXM2-32GB", 0, 1 * GIB, 32 * GIB),
+    ]
     assert readings.system_memory == read_system_memory(MEMINFO)
 
 
@@ -138,3 +146,38 @@ def test_a_process_that_has_already_ended_is_still_listed_by_pid():
 
     process = source.read().cards[0].processes[0]
     assert (process.pid, process.name, process.user, process.vram_used_bytes) == (99999, "?", "?", GIB)
+
+
+def test_reports_temperatures_power_and_clocks_in_the_units_nvidia_smi_shows():
+    source, _ = make_source(FakeCard(
+        gpu_temperature_c=67, memory_temperature_c=71,
+        power_usage_mw=172_345, power_limit_mw=180_000,
+        power_limit_min_mw=150_000, power_limit_max_mw=300_000,
+        sm_clock_mhz=1290, memory_clock_mhz=877,
+    ))
+
+    card = source.read().cards[0]
+    assert (card.gpu_temperature_c, card.vram_temperature_c) == (67, 71)
+    assert (card.power_draw_watts, card.power_limit_watts) == (172.3, 180.0)
+    assert (card.power_limit_min_watts, card.power_limit_max_watts) == (150.0, 300.0)
+    assert (card.sm_clock_mhz, card.memory_clock_mhz) == (1290, 877)
+
+
+def test_thermal_throttle_is_flagged_for_software_or_hardware_thermal_slowdown():
+    for reason in (nvmlClocksEventReasonSwThermalSlowdown, nvmlClocksEventReasonHwThermalSlowdown):
+        source, _ = make_source(FakeCard(clocks_event_reasons=reason | nvmlClocksEventReasonSwPowerCap))
+        assert source.read().cards[0].thermal_throttle is True
+
+
+def test_slowing_down_for_the_power_limit_is_not_thermal_throttle():
+    source, _ = make_source(FakeCard(
+        clocks_event_reasons=nvmlClocksEventReasonSwPowerCap | nvmlClocksEventReasonHwSlowdown
+    ))
+
+    assert source.read().cards[0].thermal_throttle is False
+
+
+def test_vram_temperature_is_zero_when_the_card_does_not_report_it():
+    source, _ = make_source(FakeCard(memory_temperature_c=None))
+
+    assert source.read().cards[0].vram_temperature_c == 0
