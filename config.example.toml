@@ -1,0 +1,7 @@
+# Copy to config.toml and change what you need. Every setting is optional.
+
+# Port the page is served on.
+port = 7070
+
+# Address to listen on. 0.0.0.0 means every network interface.
+host = "0.0.0.0"

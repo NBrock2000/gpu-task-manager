@@ -1,0 +1,16 @@
+from gpu_task_manager.config import load_config
+
+
+def test_port_defaults_to_7070_without_a_config_file(tmp_path):
+    config = load_config(tmp_path / "missing.toml")
+    assert config.port == 7070
+
+
+def test_port_can_be_changed_in_the_config_file(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("port = 8080\n", encoding="utf-8")
+    assert load_config(path).port == 8080
+
+
+def test_host_defaults_to_all_interfaces(tmp_path):
+    assert load_config(tmp_path / "missing.toml").host == "0.0.0.0"
