@@ -1,0 +1,7 @@
+# GPU Task Manager
+
+Read SPEC.md and GLOSSARY.md before any task; use the glossary's terms in code, UI copy and docs. Recorded decisions are in docs/adr/.
+
+The real hardware (two V100s on `llm-server`) is not reachable from the dev machine. Build the server so readings come through one module that a fake can stand in for in tests and local runs.
+
+The `prototype/layouts` branch holds the throwaway layout prototype the page is based on (Layout 3, with four gauges per Card). It is reference only; build the real page fresh on `main`.
