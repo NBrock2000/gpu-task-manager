@@ -20,8 +20,13 @@ export async function setPowerLimit(fetchFn, request) {
             passwordRefused: false,
         };
     }
-    if (response.ok)
-        return { ok: true, powerLimitWatts: answer.power_limit_watts ?? request.watts };
+    if (response.ok) {
+        const powerLimitWatts = answer.power_limit_watts ?? request.watts;
+        if (answer.boot_power_limit_saved !== false)
+            return { ok: true, powerLimitWatts };
+        const bootPowerLimitProblem = answer.boot_power_limit_problem || `Card ${request.card}'s Boot power limit was not saved.`;
+        return { ok: true, powerLimitWatts, bootPowerLimitProblem };
+    }
     return {
         ok: false,
         error: answer.error ?? `The server answered ${response.status}; the Power limit was not changed.`,

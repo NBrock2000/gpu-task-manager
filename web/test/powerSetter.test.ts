@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openPowerSetter, renderPowerSetter } from "../src/powerSetter.ts";
+import { openPowerSetter, powerSetterChanged, renderPowerSetter } from "../src/powerSetter.ts";
 import { renderPage } from "../src/render.ts";
 import type { CardReading, Readings } from "../src/readings.ts";
 
@@ -16,6 +16,7 @@ const card: CardReading = {
   power_limit_watts: 180,
   power_limit_min_watts: 150,
   power_limit_max_watts: 300,
+  boot_power_limit_watts: 180,
   sm_clock_mhz: 1530,
   memory_clock_mhz: 877,
   thermal_throttle: false,
@@ -69,6 +70,25 @@ test("an error is shown as an alert, escaped", () => {
   const html = renderPowerSetter({ ...openPowerSetter(card, false), error: "Wrong power password. <b>" });
   assert.match(html, /role="alert"[^>]*>Wrong power password\. &lt;b&gt;</);
   assert.doesNotMatch(renderPowerSetter(openPowerSetter(card, false)), /role="alert"/);
+});
+
+test("after a change whose Boot power limit was not saved, the setter stays open and explains why", () => {
+  const problem = "Card 1 is now at 250 W, but its Boot power limit was not saved because <the file> does not exist.";
+  const state = powerSetterChanged({ ...openPowerSetter(card, false), watts: 250, busy: true }, 250, problem);
+  const html = renderPowerSetter(state);
+
+  assert.match(
+    html,
+    /data-testid="power-setter-boot-problem"[^>]*>Card 1 is now at 250 W, but its Boot power limit was not saved because &lt;the file&gt; does not exist\.</,
+  );
+  assert.match(html, /Now <span class="num">250 W<\/span>/);
+  assert.match(html, /<button type="button" data-power-setter="cancel">Close<\/button>/);
+  assert.equal(state.busy, false);
+  assert.equal(state.unlocked, true);
+});
+
+test("the Boot power limit problem is not shown before a change", () => {
+  assert.doesNotMatch(renderPowerSetter(openPowerSetter(card, true)), /power-setter-boot-problem/);
 });
 
 test("while a change is being applied the button is disabled", () => {

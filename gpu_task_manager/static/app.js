@@ -3,7 +3,7 @@
 import { latestTime, mergeHistory } from "./history.js";
 import { startPolling } from "./poll.js";
 import { fetchPowerUnlocked, setPowerLimit } from "./powerApi.js";
-import { openPowerSetter, renderPowerSetter } from "./powerSetter.js";
+import { openPowerSetter, powerSetterChanged, renderPowerSetter } from "./powerSetter.js";
 import { DEFAULT_PROCESS_SORT, nextSort, renderPage } from "./render.js";
 const root = document.getElementById("readings");
 const status = document.getElementById("status");
@@ -72,6 +72,12 @@ async function applySetter() {
     });
     if (!setter)
         return; // closed while waiting
+    if (result.ok && result.bootPowerLimitProblem) {
+        // The live change worked; stay open to say why it won't survive a reboot.
+        setter = powerSetterChanged(setter, result.powerLimitWatts, result.bootPowerLimitProblem);
+        drawSetter({ keepPassword: false });
+        return;
+    }
     if (result.ok) {
         closeSetter();
         return;

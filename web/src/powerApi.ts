@@ -9,11 +9,18 @@ export type FetchLike = (
 export type PowerLimitRequest = { card: number; watts: number; password?: string };
 
 export type SetPowerLimitResult =
-  | { ok: true; powerLimitWatts: number }
+  // bootPowerLimitProblem: the live Power limit was set but the Boot power limit was not saved, and why.
+  | { ok: true; powerLimitWatts: number; bootPowerLimitProblem?: string }
   // passwordRefused: the password was missing or wrong (clear the field and ask again).
   | { ok: false; error: string; unlocked: boolean; passwordRefused: boolean };
 
-type ServerAnswer = { power_limit_watts?: number; error?: string; unlocked?: boolean };
+type ServerAnswer = {
+  power_limit_watts?: number;
+  boot_power_limit_saved?: boolean;
+  boot_power_limit_problem?: string | null;
+  error?: string;
+  unlocked?: boolean;
+};
 
 export async function setPowerLimit(fetchFn: FetchLike, request: PowerLimitRequest): Promise<SetPowerLimitResult> {
   let response: Awaited<ReturnType<FetchLike>>;
@@ -34,7 +41,13 @@ export async function setPowerLimit(fetchFn: FetchLike, request: PowerLimitReque
       passwordRefused: false,
     };
   }
-  if (response.ok) return { ok: true, powerLimitWatts: answer.power_limit_watts ?? request.watts };
+  if (response.ok) {
+    const powerLimitWatts = answer.power_limit_watts ?? request.watts;
+    if (answer.boot_power_limit_saved !== false) return { ok: true, powerLimitWatts };
+    const bootPowerLimitProblem =
+      answer.boot_power_limit_problem || `Card ${request.card}'s Boot power limit was not saved.`;
+    return { ok: true, powerLimitWatts, bootPowerLimitProblem };
+  }
   return {
     ok: false,
     error: answer.error ?? `The server answered ${response.status}; the Power limit was not changed.`,

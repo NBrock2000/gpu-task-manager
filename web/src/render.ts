@@ -208,7 +208,7 @@ function cardColumn(
       <div data-testid="card-power">
         <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
         <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
-        <button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>
+        <button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>${bootPowerLimitNote(card)}
       </div>
       <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
         <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
@@ -216,6 +216,15 @@ function cardColumn(
     ${utilizationGraph(utilizationSeries(history, card.index), latestTime(history), history.window_seconds, color)}
     <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
+}
+
+// Shown while the live Power limit differs from the Boot power limit (for example after a
+// manual `nvidia-smi -pl`). Compared in whole watts, as shown.
+function bootPowerLimitNote(card: CardReading): string {
+  if (card.boot_power_limit_watts === null) return "";
+  const boot = Math.round(card.boot_power_limit_watts);
+  if (boot === Math.round(card.power_limit_watts)) return "";
+  return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
 
 const NO_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };

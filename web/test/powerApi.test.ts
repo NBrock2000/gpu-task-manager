@@ -26,6 +26,15 @@ test("sets a Power limit by posting JSON with the password", async () => {
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { card: 1, watts: 250, password: "pw" });
 });
 
+test("a change whose Boot power limit was not saved passes on why", async () => {
+  const problem = "Card 1 is now at 250 W, but its Boot power limit was not saved because the file does not exist.";
+  const result = await setPowerLimit(
+    fakeFetch(200, { power_limit_watts: 250, boot_power_limit_saved: false, boot_power_limit_problem: problem }),
+    { card: 1, watts: 250 },
+  );
+  assert.deepEqual(result, { ok: true, powerLimitWatts: 250, bootPowerLimitProblem: problem });
+});
+
 test("leaves the password out when the browser is unlocked", async () => {
   const calls: Call[] = [];
   await setPowerLimit(fakeFetch(200, { power_limit_watts: 200 }, calls), { card: 0, watts: 200 });

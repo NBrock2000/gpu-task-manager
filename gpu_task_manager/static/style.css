@@ -63,6 +63,7 @@ button:hover { border-color: var(--muted); }
 button:disabled { opacity: .6; cursor: default; }
 button[type="submit"] { background: var(--card0); border-color: var(--card0); color: #fff; }
 .power-limit-button { margin-top: 8px; }
+.boot-power-limit { margin: 6px 0 0; color: var(--warn); font-size: 13px; }
 .power-dialog {
   width: min(420px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel); color: var(--fg);
@@ -80,6 +81,7 @@ button[type="submit"] { background: var(--card0); border-color: var(--card0); co
 .range-ends { display: flex; justify-content: space-between; font-size: 12px; margin-top: -6px; }
 .power-setter .note { color: var(--muted); font-size: 13px; }
 .power-setter .error { color: var(--crit); font-weight: 600; }
+.power-setter .warning { color: var(--warn); font-weight: 600; }
 .power-setter .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
 /* GPU Processes on a Card */

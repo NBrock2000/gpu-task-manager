@@ -25,6 +25,8 @@ export type CardReading = {
   /** Supported Power limit range for this Card. */
   power_limit_min_watts: number;
   power_limit_max_watts: number;
+  /** The Power limit the Card gets when the Machine starts; null if unknown. */
+  boot_power_limit_watts: number | null;
   sm_clock_mhz: number;
   memory_clock_mhz: number;
   /** True only while the Card is slowing down because it is too hot. */

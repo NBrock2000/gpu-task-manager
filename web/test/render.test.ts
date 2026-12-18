@@ -15,6 +15,7 @@ const v100: Omit<CardReading, "index" | "utilization_percent" | "vram_used_bytes
   power_limit_watts: 180,
   power_limit_min_watts: 150,
   power_limit_max_watts: 300,
+  boot_power_limit_watts: 180,
   sm_clock_mhz: 1530,
   memory_clock_mhz: 877,
   thermal_throttle: false,
@@ -134,6 +135,20 @@ test("each Card column shows power draw against its Power limit, and SM and memo
   const second = html.slice(html.lastIndexOf('data-testid="card-column"'));
   assert.match(section(second, "card-power"), /Power[\s\S]*?180 \/ 180 W/);
   assert.match(section(second, "card-clocks"), /SM[\s\S]*?1290 MHz[\s\S]*?Memory[\s\S]*?877 MHz/);
+});
+
+const bootNote = (card: Partial<CardReading>): string | undefined =>
+  section(renderPage(withCard(card)), "card-power").split('data-testid="card-clocks"')[0]
+    .match(/data-testid="boot-power-limit-note"[^>]*>([^<]*)</)?.[1];
+
+test("a Card whose live Power limit differs from its Boot power limit says what it returns to after reboot", () => {
+  assert.equal(bootNote({ power_limit_watts: 220, boot_power_limit_watts: 250 }), "returns to 250 W after reboot");
+});
+
+test("no reboot note when live and Boot power limits match, or the Boot power limit is unknown", () => {
+  assert.equal(bootNote({ power_limit_watts: 180, boot_power_limit_watts: 180 }), undefined);
+  assert.equal(bootNote({ power_limit_watts: 180.0, boot_power_limit_watts: 180.4 }), undefined);
+  assert.equal(bootNote({ power_limit_watts: 220, boot_power_limit_watts: null }), undefined);
 });
 
 const gaugeLevel = (html: string, testId: string): string | undefined =>

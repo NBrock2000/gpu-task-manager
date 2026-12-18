@@ -5,7 +5,7 @@ import { latestTime, mergeHistory } from "./history.ts";
 import type { History } from "./history.ts";
 import { startPolling } from "./poll.ts";
 import { fetchPowerUnlocked, setPowerLimit } from "./powerApi.ts";
-import { openPowerSetter, renderPowerSetter, type PowerSetterState } from "./powerSetter.ts";
+import { openPowerSetter, powerSetterChanged, renderPowerSetter, type PowerSetterState } from "./powerSetter.ts";
 import type { Readings } from "./readings.ts";
 import { DEFAULT_PROCESS_SORT, nextSort, renderPage, type ProcessSort, type ProcessSortKey } from "./render.ts";
 
@@ -72,6 +72,12 @@ async function applySetter(): Promise<void> {
     ...(setter.unlocked ? {} : { password }),
   });
   if (!setter) return; // closed while waiting
+  if (result.ok && result.bootPowerLimitProblem) {
+    // The live change worked; stay open to say why it won't survive a reboot.
+    setter = powerSetterChanged(setter, result.powerLimitWatts, result.bootPowerLimitProblem);
+    drawSetter({ keepPassword: false });
+    return;
+  }
   if (result.ok) {
     closeSetter();
     return;

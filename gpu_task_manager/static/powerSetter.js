@@ -3,6 +3,10 @@
 // outside the once-a-second redraw, so the redraw never touches a slider being dragged
 // or a password being typed.
 import { escapeHtml } from "./render.js";
+// The live Power limit is now `watts`; the setter stays open only to show `bootPowerLimitProblem`.
+export function powerSetterChanged(state, watts, bootPowerLimitProblem) {
+    return { ...state, current: watts, watts, unlocked: true, busy: false, error: undefined, bootPowerLimitProblem };
+}
 export function openPowerSetter(card, unlocked) {
     const min = Math.ceil(card.power_limit_min_watts);
     const max = Math.floor(card.power_limit_max_watts);
@@ -18,6 +22,9 @@ export function renderPowerSetter(state) {
     const error = state.error
         ? `<p class="error" role="alert" data-testid="power-setter-error">${escapeHtml(state.error)}</p>`
         : "";
+    const bootProblem = state.bootPowerLimitProblem
+        ? `<p class="warning" role="alert" data-testid="power-setter-boot-problem">${escapeHtml(state.bootPowerLimitProblem)}</p>`
+        : "";
     return `<form class="power-setter" data-testid="power-setter" novalidate>
     <h2>Card ${state.card} Power limit</h2>
     <p class="muted">Now <span class="num">${state.current} W</span>. Card ${state.card} supports ${state.min}–${state.max} W.</p>
@@ -27,8 +34,9 @@ export function renderPowerSetter(state) {
     <div class="range-ends num muted"><span>${state.min} W</span><span>${state.max} W</span></div>
     ${password}
     ${error}
+    ${bootProblem}
     <div class="actions">
-      <button type="button" data-power-setter="cancel">Cancel</button>
+      <button type="button" data-power-setter="cancel">${state.bootPowerLimitProblem ? "Close" : "Cancel"}</button>
       <button type="submit"${state.busy ? " disabled" : ""}>${state.busy ? "Setting…" : "Set Power limit"}</button>
     </div>
   </form>`;
