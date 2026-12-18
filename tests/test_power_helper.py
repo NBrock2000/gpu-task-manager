@@ -5,6 +5,8 @@ from its file rather than imported from the package.
 """
 
 import importlib.util
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,16 @@ def load_helper():
 
 
 helper = load_helper()
+
+
+@pytest.fixture(autouse=True)
+def no_real_boot_file(tmp_path, monkeypatch):
+    """Tests that don't pass their own unit file get a throwaway one, never /etc."""
+    default = tmp_path / "default" / "gpu-power-limit.service"
+    default.parent.mkdir()
+    default.write_text(ORIGINAL_UNIT, newline="\n")
+    monkeypatch.setattr(helper, "UNIT_PATH", default)
+    monkeypatch.setattr(helper, "run_systemctl", lambda args: (0, "", ""))
 
 
 class FakeNvidiaSmi:
@@ -157,3 +169,220 @@ def test_runs_nvidia_smi_by_absolute_path_with_a_fixed_environment(monkeypatch):
     assert seen["command"] == [helper.NVIDIA_SMI, "-i", "0", "-pl", "200"]
     assert Path(helper.NVIDIA_SMI).is_absolute() or helper.NVIDIA_SMI.startswith("/")
     assert seen["env"] == {"PATH": "/usr/bin:/bin"}
+
+
+# --- Boot power limit: the helper also edits gpu-power-limit.service -------------
+
+ORIGINAL_UNIT = """\
+[Unit]
+Description=Set NVIDIA persistence mode and power limit
+After=nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nvidia-smi -pm 1
+ExecStart=/usr/bin/nvidia-smi -pl 180
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def unit_with(*power_lines, original=ORIGINAL_UNIT):
+    return original.replace(
+        "ExecStart=/usr/bin/nvidia-smi -pl 180\n", "".join(f"{line}\n" for line in power_lines)
+    )
+
+
+class FakeSystemctl:
+    def __init__(self, code=0):
+        self.code = code
+        self.calls = []
+
+    def __call__(self, args):
+        self.calls.append(list(args))
+        return self.code, "", "" if self.code == 0 else "Failed to reload"
+
+
+@pytest.fixture
+def unit(tmp_path):
+    path = tmp_path / "etc" / "gpu-power-limit.service"
+    path.parent.mkdir()
+    path.write_text(ORIGINAL_UNIT, newline="\n")
+    return path
+
+
+def read_unit(path):
+    return path.read_bytes().decode()
+
+
+def set_with_unit(argv, unit_path, smi=None, systemctl=None):
+    smi = smi or FakeNvidiaSmi()
+    systemctl = systemctl or FakeSystemctl()
+    code = helper.main(argv, nvidia_smi=smi, unit_path=unit_path, systemctl=systemctl)
+    return code, smi, systemctl
+
+
+def test_a_change_replaces_the_single_power_limit_line_with_one_line_per_card(unit, capsys):
+    code, smi, _ = set_with_unit(["1", "250"], unit)
+
+    assert code == helper.OK
+    assert smi.changes == [["-i", "1", "-pl", "250"]]
+    assert read_unit(unit) == unit_with(
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180",
+        "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250",
+    )
+
+
+def test_the_original_file_is_backed_up_before_the_first_edit_and_never_overwritten(unit, capsys):
+    backup = unit.with_name("gpu-power-limit.service.bak")
+
+    set_with_unit(["1", "250"], unit)
+    assert read_unit(backup) == ORIGINAL_UNIT
+
+    set_with_unit(["0", "200"], unit)
+    assert read_unit(backup) == ORIGINAL_UNIT
+    assert helper.backup_path(unit) == backup
+
+
+def test_a_later_change_updates_only_that_cards_line(unit, capsys):
+    set_with_unit(["1", "250"], unit)
+    set_with_unit(["0", "160"], unit)
+
+    assert read_unit(unit) == unit_with(
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 160",
+        "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250",
+    )
+
+
+def test_a_hand_edited_file_with_per_card_lines_keeps_the_other_cards_value(unit, capsys):
+    unit.write_text(unit_with("ExecStart=nvidia-smi -i 0 -pl 210.5", "ExecStart=nvidia-smi -i 1 -pl 275"),
+                    newline="\n")
+
+    assert set_with_unit(["0", "190"], unit)[0] == helper.OK
+    assert read_unit(unit) == unit_with("ExecStart=nvidia-smi -i 0 -pl 190", "ExecStart=nvidia-smi -i 1 -pl 275")
+
+
+def test_the_unit_reloads_after_an_edit_without_restarting_anything(unit, capsys):
+    _, _, systemctl = set_with_unit(["1", "250"], unit)
+
+    assert systemctl.calls == [["daemon-reload"]]
+
+
+def test_setting_the_boot_power_limit_it_already_has_leaves_the_file_alone(unit, capsys):
+    _, _, systemctl = set_with_unit(["0", "180"], unit)
+
+    assert read_unit(unit) == unit_with(
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180", "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 180"
+    )
+    systemctl.calls.clear()
+    set_with_unit(["0", "180"], unit, systemctl=systemctl)
+    assert systemctl.calls == []
+
+
+def test_a_failed_reload_still_counts_as_saved(unit, capsys):
+    code, _, _ = set_with_unit(["1", "250"], unit, systemctl=FakeSystemctl(code=1))
+
+    assert code == helper.OK
+    assert "-i 1 -pl 250" in read_unit(unit)
+    assert "daemon-reload" in capsys.readouterr().err
+
+
+def test_a_missing_boot_file_still_applies_the_live_change_and_says_why_boot_was_not_saved(tmp_path, capsys):
+    missing = tmp_path / "gpu-power-limit.service"
+
+    code, smi, systemctl = set_with_unit(["1", "250"], missing)
+
+    assert code == helper.BOOT_NOT_SAVED
+    assert smi.changes == [["-i", "1", "-pl", "250"]]
+    assert not missing.exists()
+    assert systemctl.calls == []
+    err = capsys.readouterr().err
+    assert "Boot power limit was not saved" in err
+    assert "does not exist" in err
+
+
+@pytest.mark.parametrize(
+    "power_line",
+    [
+        "ExecStart=/bin/sh -c '/usr/bin/nvidia-smi -pl 180'",
+        "ExecStart=/bin/sh -c \"nvidia-smi -pm 1 && nvidia-smi -pl 180\"",
+        "ExecStart=/usr/bin/nvidia-smi --power-limit=180",
+        "ExecStart=/usr/bin/nvidia-smi -pl 180 -i 0",
+        "ExecStart=/usr/bin/nvidia-smi -i 00000000:00:07.0 -pl 180",
+        "ExecStartPost=/usr/bin/nvidia-smi -pl 180",
+        "ExecStart=/usr/bin/nvidia-smi \\\n  -pl 180",
+    ],
+)
+def test_an_unknown_shape_is_left_untouched_and_reported(unit, power_line, capsys):
+    original = unit_with(power_line)
+    unit.write_text(original, newline="\n")
+
+    code, smi, _ = set_with_unit(["1", "250"], unit)
+
+    assert code == helper.BOOT_NOT_SAVED
+    assert smi.changes == [["-i", "1", "-pl", "250"]]
+    assert read_unit(unit) == original
+    assert not helper.backup_path(unit).exists()
+    assert "not saved" in capsys.readouterr().err
+
+
+def test_a_file_with_no_power_limit_line_is_reported(unit, capsys):
+    unit.write_text(unit_with(), newline="\n")
+
+    assert set_with_unit(["1", "250"], unit)[0] == helper.BOOT_NOT_SAVED
+    assert "no nvidia-smi Power limit line" in capsys.readouterr().err
+
+
+def test_commented_out_power_limit_lines_are_ignored(unit, capsys):
+    unit.write_text(unit_with("#ExecStart=/bin/sh -c 'nvidia-smi -pl 200'", "ExecStart=/usr/bin/nvidia-smi -pl 180"),
+                    newline="\n")
+
+    assert set_with_unit(["1", "250"], unit)[0] == helper.OK
+    assert read_unit(unit) == unit_with(
+        "#ExecStart=/bin/sh -c 'nvidia-smi -pl 200'",
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180",
+        "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250",
+    )
+
+
+def test_windows_line_endings_are_kept(unit, capsys):
+    unit.write_bytes(ORIGINAL_UNIT.replace("\n", "\r\n").encode())
+
+    set_with_unit(["1", "250"], unit)
+
+    expected = unit_with("ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180", "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250")
+    assert read_unit(unit) == expected.replace("\n", "\r\n")
+
+
+@pytest.mark.skipif(not hasattr(os, "chown"), reason="file modes are POSIX-only")
+def test_the_edited_file_keeps_its_mode(unit, capsys):
+    os.chmod(unit, 0o644)
+
+    set_with_unit(["1", "250"], unit)
+
+    assert stat.S_IMODE(unit.stat().st_mode) == 0o644
+    assert stat.S_IMODE(helper.backup_path(unit).stat().st_mode) == 0o644
+
+
+def test_the_boot_file_is_not_touched_when_the_live_change_fails_or_is_refused(unit, capsys):
+    assert set_with_unit(["1", "250"], unit, smi=FakeNvidiaSmi(set_fails=True))[0] == helper.FAILED
+    assert set_with_unit(["1", "999"], unit)[0] == helper.REFUSED
+
+    assert read_unit(unit) == ORIGINAL_UNIT
+    assert not helper.backup_path(unit).exists()
+
+
+def test_no_temporary_files_are_left_behind(unit, capsys):
+    set_with_unit(["1", "250"], unit)
+
+    assert sorted(p.name for p in unit.parent.iterdir()) == ["gpu-power-limit.service", "gpu-power-limit.service.bak"]
+
+
+def test_the_boot_file_path_cannot_come_from_the_command_line(unit, capsys):
+    code, smi, _ = set_with_unit(["1", "250", str(unit)], unit)
+
+    assert code == helper.REFUSED
+    assert read_unit(unit) == ORIGINAL_UNIT
+    assert load_helper().UNIT_PATH == Path("/etc/systemd/system/gpu-power-limit.service")
