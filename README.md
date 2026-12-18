@@ -14,6 +14,8 @@ sudo ./install.sh
 
 The page is then at `http://<machine>:7070` from any computer on the home network, and it starts again after a reboot. It runs as the ordinary user `gpu-task-manager`. Settings live in `/etc/gpu-task-manager/config.toml`; after editing, run `sudo ./install.sh` again (or `sudo systemctl restart gpu-task-manager`). `./install.sh --dry-run` shows what the script would do without changing anything.
 
+**Power password:** the first install asks for the power password, which the page needs before it changes a Card's Power limit. Only a salted hash of it is stored (`/etc/gpu-task-manager/power-password`). Reruns keep it; `sudo ./install.sh --change-power-password` sets a new one. The change itself goes through a small root-only helper at `/usr/local/libexec/gpu-task-manager/set-power-limit` that the service may run through sudo and that can do nothing but set one Card's Power limit inside its supported range (see [docs/adr/0001](docs/adr/0001-privileged-helper-for-power-limits.md)).
+
 **Update:** in the same folder, `git pull` then `sudo ./install.sh`. Your settings are kept.
 
 ## Run it locally
@@ -25,6 +27,10 @@ uv run python -m gpu_task_manager
 Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NVIDIA hardware is needed. (`source = "nvml"` in the config file, or `--source nvml`, reads real Cards instead.)
 
 The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else. The config file also sets the temperature colors (amber and red thresholds for GPU and VRAM temperature); see `config.example.toml`.
+
+### Try the Power limit setter
+
+With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card.
 
 ### Make a simulated Card overheat
 
@@ -50,13 +56,16 @@ cd web && npm install && npm test && npm run typecheck   # page (TypeScript)
 | `gpu_task_manager/readings.py` | The readings source interface: the one place Card and System memory readings come from. |
 | `gpu_task_manager/simulated.py` | Simulated readings source (two V100 Cards) for tests and local runs. |
 | `gpu_task_manager/nvml.py` | The real readings source: Cards and GPU Processes through NVML (`nvidia-ml-py`), process details and System memory from `/proc`. |
-| `gpu_task_manager/server.py` | HTTP server: the page, `GET /api/readings` (latest sample) and `GET /api/history[?since=<time>]` (utilization history) as JSON. Python stdlib only. |
+| `gpu_task_manager/server.py` | HTTP server: the page, `GET /api/readings` (latest sample) and `GET /api/history[?since=<time>]` (utilization history) as JSON, `POST /api/power-limit` and `GET /api/power-unlock`. Python stdlib only. |
+| `gpu_task_manager/power.py` | Setting a Power limit: the `PowerLimitSetter` interface, the real one (runs the helper through sudo) and the 15-minute unlock after the power password. Simulated Cards set their own. |
+| `gpu_task_manager/power_password.py` | Hashes and checks the power password (scrypt). |
+| `helper/set_power_limit.py` | The root-only helper install.sh copies outside the clone: `set-power-limit CARD WATTS`, nothing else. |
 | `gpu_task_manager/history.py` | Samples the readings source about once a second on its own thread and keeps the last hour in memory. |
 | `install.sh` | Installs or updates the app as a systemd service on the Machine. |
 | `gpu_task_manager/config.py` | Reads the optional TOML config file. |
 | `gpu_task_manager/__main__.py` | The command that starts the server. |
 | `gpu_task_manager/static/` | What the browser gets: `index.html`, `style.css`, and the page script built from `web/src`. |
-| `web/src/` | Page source (TypeScript). `render.ts` turns readings into HTML; `poll.ts` refreshes them every second. |
+| `web/src/` | Page source (TypeScript). `render.ts` turns readings into HTML; `poll.ts` refreshes them every second; `powerSetter.ts` and `powerApi.ts` are the Power limit setter. |
 | `tests/`, `web/test/` | Python and TypeScript tests. |
 
 ## The page script is built and committed

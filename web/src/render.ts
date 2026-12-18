@@ -18,7 +18,7 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 // Card 0 and 1 have their own colors; any further Cards cycle through them.
 const cardColor = (index: number): string => `var(--card${index % 2})`;
 
-const escapeHtml = (text: string): string =>
+export const escapeHtml = (text: string): string =>
   text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 type TemperatureLevel = "ok" | "amber" | "red";
@@ -186,7 +186,13 @@ function processTable(processes: GpuProcessReading[], sort: ProcessSort): string
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
 
-function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: ProcessSort, history: History): string {
+function cardColumn(
+  card: CardReading,
+  thresholds: TemperatureThresholds,
+  sort: ProcessSort,
+  history: History,
+  powerSetterCard: number | undefined,
+): string {
   const color = cardColor(card.index);
   const powerLimit = Math.round(card.power_limit_watts);
   return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
@@ -202,6 +208,7 @@ function cardColumn(card: CardReading, thresholds: TemperatureThresholds, sort: 
       <div data-testid="card-power">
         <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
         <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
+        <button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>
       </div>
       <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
         <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
@@ -218,9 +225,16 @@ export type RenderOptions = {
   sort?: ProcessSort;
   // The page's copy of the server's history, for the utilization graphs (default: none yet).
   history?: History;
-}
+  // The Card whose Power limit setter is open, if any (its button shows as expanded).
+  powerSetterCard?: number;
+};
 
-export function renderPage(readings: Readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY }: RenderOptions = {}): string {
+export function renderPage(
+  readings: Readings,
+  { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY, powerSetterCard }: RenderOptions = {},
+): string {
   return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort, history)).join("")}</div>`;
+  <div class="card-columns">${readings.cards
+    .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard))
+    .join("")}</div>`;
 }

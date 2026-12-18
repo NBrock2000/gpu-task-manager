@@ -54,6 +54,34 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sa
 .card-rows { display: grid; gap: 8px; padding: 0 14px 14px; font-size: 13px; }
 .card-rows .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 
+/* Power limit button and setter */
+button {
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--track); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .6; cursor: default; }
+button[type="submit"] { background: var(--card0); border-color: var(--card0); color: #fff; }
+.power-limit-button { margin-top: 8px; }
+.power-dialog {
+  width: min(420px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--fg);
+}
+.power-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.power-setter { display: grid; gap: 10px; padding: 18px; }
+.power-setter h2 { margin: 0; font-size: 16px; }
+.power-setter p { margin: 0; }
+.power-setter .field { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 600; }
+.power-setter input[type="range"] { width: 100%; accent-color: var(--card0); }
+.power-setter input[type="password"] {
+  flex: 1; max-width: 220px; font: inherit; padding: 5px 8px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.range-ends { display: flex; justify-content: space-between; font-size: 12px; margin-top: -6px; }
+.power-setter .note { color: var(--muted); font-size: 13px; }
+.power-setter .error { color: var(--crit); font-weight: 600; }
+.power-setter .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
 /* GPU Processes on a Card */
 .card-processes { border-top: 1px solid var(--line); }
 .card-processes .note { margin: 0; padding: 14px; color: var(--muted); }

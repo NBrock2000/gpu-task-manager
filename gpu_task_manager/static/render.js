@@ -8,7 +8,7 @@ const cssPct = (value) => `${Number(value.toFixed(4))}%`;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 // Card 0 and 1 have their own colors; any further Cards cycle through them.
 const cardColor = (index) => `var(--card${index % 2})`;
-const escapeHtml = (text) => text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+export const escapeHtml = (text) => text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const temperatureLevel = (celsius, threshold) => celsius >= threshold.red_c ? "red" : celsius >= threshold.amber_c ? "amber" : "ok";
 const LEVEL_COLORS = { ok: "var(--ok)", amber: "var(--warn)", red: "var(--crit)" };
 function gauge(testId, percent, color, value, label, level) {
@@ -141,7 +141,7 @@ function processTable(processes, sort) {
     return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
-function cardColumn(card, thresholds, sort, history) {
+function cardColumn(card, thresholds, sort, history, powerSetterCard) {
     const color = cardColor(card.index);
     const powerLimit = Math.round(card.power_limit_watts);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
@@ -157,6 +157,7 @@ function cardColumn(card, thresholds, sort, history) {
       <div data-testid="card-power">
         <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
         <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
+        <button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>
       </div>
       <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
         <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
@@ -166,7 +167,9 @@ function cardColumn(card, thresholds, sort, history) {
   </section>`;
 }
 const NO_HISTORY = { window_seconds: 3600, times: [], cards: [] };
-export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY } = {}) {
+export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY, powerSetterCard } = {}) {
     return `${topStrip(readings)}
-  <div class="card-columns">${readings.cards.map((card) => cardColumn(card, readings.temperature_thresholds, sort, history)).join("")}</div>`;
+  <div class="card-columns">${readings.cards
+        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard))
+        .join("")}</div>`;
 }
