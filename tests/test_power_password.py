@@ -1,7 +1,10 @@
 import subprocess
 import sys
+import threading
+import time
 
 from gpu_task_manager.power_password import (
+    PowerPasswordChecks,
     check_power_password,
     hash_power_password,
     read_power_password_hash,
@@ -43,6 +46,32 @@ def test_reads_the_hash_file_or_none_when_there_is_no_password(tmp_path):
     stored = hash_power_password("pw")
     path.write_text(stored + "\n", encoding="utf-8")
     assert read_power_password_hash(path) == stored
+
+
+def test_only_one_power_password_check_runs_at_a_time():
+    # Each real check takes about 16 MB; many at once could run the Machine out of memory.
+    running = []
+    most_at_once = []
+    lock = threading.Lock()
+
+    def slow_check(password, stored):
+        with lock:
+            running.append(password)
+            most_at_once.append(len(running))
+        time.sleep(0.02)
+        with lock:
+            running.remove(password)
+        return password == "right"
+
+    checks = PowerPasswordChecks("stored", check=slow_check, max_wrong=1000)
+    threads = [threading.Thread(target=checks.check, args=("right" if i % 2 else "wrong",)) for i in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(most_at_once) == 10
+    assert max(most_at_once) == 1
 
 
 def test_command_line_hashes_the_first_line_of_stdin():

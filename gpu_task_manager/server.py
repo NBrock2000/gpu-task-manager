@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from .config import TemperatureThresholds
 from .history import SAMPLE_INTERVAL_SECONDS, History, start_sampling
 from .power import UNLOCK_SECONDS, PowerLimitError, PowerLimitSetter, PowerUnlocks
-from .power_password import check_power_password
+from .power_password import PowerPasswordChecks, TooManyWrongPasswords
 from .readings import Readings, ReadingsSource
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -112,11 +112,14 @@ def make_server(
     ``power_limit_setter`` once the browser has given the password matching
     ``power_password_hash``; that browser then stays unlocked for 15 minutes
     (timed by ``clock``). With no setter or no password nothing can be changed.
+    Passwords are checked one at a time, and guessing pauses after a few wrong
+    ones (see ``PowerPasswordChecks``).
     """
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
     unlocks = PowerUnlocks(clock=clock)
     power_limit_change = threading.Lock()
+    password_checks = None if power_password_hash is None else PowerPasswordChecks(power_password_hash, clock)
 
     class Handler(BaseHTTPRequestHandler):
         # Set when this request entered the right password; sent as the unlock cookie.
@@ -182,7 +185,12 @@ def make_server(
             if not unlocks.is_unlocked(token):
                 if not password:
                     raise _Refusal(HTTPStatus.UNAUTHORIZED, "Enter the power password to change a Power limit.")
-                if not check_power_password(password, power_password_hash):
+                assert password_checks is not None  # set whenever power_password_hash is
+                try:
+                    right = password_checks.check(password)
+                except TooManyWrongPasswords as pause:
+                    raise _Refusal(HTTPStatus.TOO_MANY_REQUESTS, str(pause)) from None
+                if not right:
                     raise _Refusal(HTTPStatus.UNAUTHORIZED, "Wrong power password. The Power limit was not changed.")
                 token = self.new_unlock_token = unlocks.unlock()
             _check_in_range(history.read(), card, watts)

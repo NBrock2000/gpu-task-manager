@@ -325,6 +325,61 @@ def test_a_right_password_unlocks_even_when_the_watts_are_refused(start):
     assert setter.calls == [(0, 200)]
 
 
+def test_after_five_wrong_passwords_in_a_minute_password_attempts_stop_for_a_minute(start):
+    page, setter, clock = start()
+    for _ in range(5):
+        assert page.set_limit(0, 250, "guess")[0] == 401
+        clock.now += 5
+
+    status, _, body = page.set_limit(0, 250, PASSWORD)
+
+    assert status == 429
+    assert body["error"] == "Too many wrong power passwords. Try again in 55 seconds."
+    assert setter.calls == []
+    clock.now += 55
+    assert page.set_limit(0, 250, PASSWORD)[0] == 200
+    assert setter.calls == [(0, 250)]
+
+
+def test_wrong_passwords_spread_over_more_than_a_minute_are_not_throttled(start):
+    page, _, clock = start()
+    for _ in range(8):
+        assert page.set_limit(0, 250, "guess")[0] == 401
+        clock.now += 20
+
+    assert page.set_limit(0, 250, PASSWORD)[0] == 200
+
+
+def test_an_unlocked_browser_can_still_change_power_limits_while_guessing_is_throttled(start):
+    owner, setter, _ = start()
+    guesser = Page(owner.base)
+    assert owner.set_limit(0, 200, PASSWORD)[0] == 200
+    for _ in range(6):
+        guesser.set_limit(0, 250, "guess")
+
+    assert guesser.set_limit(0, 250, "guess")[0] == 429
+    assert owner.set_limit(0, 210)[0] == 200
+    assert setter.calls == [(0, 200), (0, 210)]
+
+
+def test_many_wrong_passwords_at_once_are_checked_only_until_the_throttle_starts(start):
+    # 1,000 parallel guesses would each take 16 MB of scrypt memory; checks run one at
+    # a time, and once five are wrong the rest are refused without checking.
+    page, _, _ = start()
+    statuses = []
+
+    def guess():
+        statuses.append(Page(page.base).set_limit(0, 250, "guess")[0])
+
+    guesses = [threading.Thread(target=guess) for _ in range(20)]
+    for thread in guesses:
+        thread.start()
+    for thread in guesses:
+        thread.join(timeout=10)
+
+    assert sorted(statuses) == [401] * 5 + [429] * 15
+
+
 class BootFileSetter:
     """Reads the Boot power limits, takes a moment, then writes them all back, like the helper."""
 
