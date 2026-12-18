@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import SOURCES, load_config
-from .power import PowerLimitSetter, SudoHelperPowerLimitSetter
+from .power import PowerLimitError, PowerLimitSetter, SudoHelperPowerLimitSetter
 from .power_password import hash_power_password, read_power_password_hash
 from .readings import ReadingsSource
 from .server import make_server
@@ -20,6 +20,17 @@ POWER_PASSWORD_FILE_NAME = "power-password"
 # With simulated Cards and no power password file, this one works, so the whole
 # Power limit flow can be tried on any computer. It never touches a real Card.
 SIMULATED_POWER_PASSWORD = "power"
+
+
+def _card_watts(text: str) -> tuple[int, float]:
+    """``"1:250"`` -> ``(1, 250.0)``, for --simulate-manual-power-limit."""
+    card, sep, watts = text.partition(":")
+    try:
+        if not sep:
+            raise ValueError
+        return int(card), float(watts)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected CARD:WATTS such as 1:250, not {text!r}") from None
 
 
 def build_server(
@@ -37,6 +48,10 @@ def build_server(
                         help="where readings come from; overrides the config file")
     parser.add_argument("--simulate-hot-card", type=int, action="append", default=[], metavar="N",
                         help="make simulated Card N overheat and report Thermal throttle (repeatable)")
+    parser.add_argument("--simulate-manual-power-limit", type=_card_watts, action="append", default=[],
+                        metavar="N:W",
+                        help="pretend `nvidia-smi -i N -pl W` was run by hand: simulated Card N's live "
+                             "Power limit is W, its Boot power limit is unchanged (repeatable)")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
@@ -52,7 +67,11 @@ def build_server(
         source = NvmlReadingsSource(nvml=nvml, proc_root=proc_root or PROC_ROOT)
         setter = SudoHelperPowerLimitSetter()
     else:
-        source = setter = SimulatedReadingsSource(hot_cards=args.simulate_hot_card)
+        try:
+            source = setter = SimulatedReadingsSource(hot_cards=args.simulate_hot_card,
+                                                      manual_power_limits=dict(args.simulate_manual_power_limit))
+        except PowerLimitError as error:
+            parser.error(f"--simulate-manual-power-limit: {error}")
         if password_hash is None:
             simulated_password = SIMULATED_POWER_PASSWORD
             password_hash = hash_power_password(simulated_password)

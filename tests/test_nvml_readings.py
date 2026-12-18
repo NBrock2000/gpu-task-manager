@@ -22,9 +22,11 @@ NOW = 1_800_000_000.0  # seconds, the fake clock
 NOW_US = int(NOW * 1_000_000)
 
 
-def make_source(*cards: FakeCard) -> tuple[NvmlReadingsSource, FakeNvml]:
+def make_source(*cards: FakeCard, boot_unit_path: Path = FIXTURES / "no-such.service"
+                ) -> tuple[NvmlReadingsSource, FakeNvml]:
     fake = FakeNvml(list(cards))
-    source = NvmlReadingsSource(nvml=fake.module(), proc_root=PROC, passwd_path=PASSWD, clock=lambda: NOW)
+    source = NvmlReadingsSource(nvml=fake.module(), proc_root=PROC, passwd_path=PASSWD, clock=lambda: NOW,
+                                boot_unit_path=boot_unit_path)
     return source, fake
 
 
@@ -181,3 +183,23 @@ def test_vram_temperature_is_zero_when_the_card_does_not_report_it():
     source, _ = make_source(FakeCard(memory_temperature_c=None))
 
     assert source.read().cards[0].vram_temperature_c == 0
+
+
+def test_each_card_reports_its_boot_power_limit_from_the_boot_file(tmp_path):
+    unit = tmp_path / "gpu-power-limit.service"
+    unit.write_text("[Service]\nType=oneshot\nExecStart=/usr/bin/nvidia-smi -pm 1\n"
+                    "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n")
+    source, _ = make_source(FakeCard(power_limit_mw=200_000), FakeCard(power_limit_mw=250_000),
+                            boot_unit_path=unit)
+
+    cards = source.read().cards
+    assert [(c.power_limit_watts, c.boot_power_limit_watts) for c in cards] == [(200.0, 180.0), (250.0, 250.0)]
+
+    unit.write_text("[Service]\nExecStart=/usr/bin/nvidia-smi -pl 300\n")
+    assert [c.boot_power_limit_watts for c in source.read().cards] == [300.0, 300.0]
+
+
+def test_boot_power_limit_is_unknown_without_the_boot_file():
+    source, _ = make_source(FakeCard())
+
+    assert source.read().cards[0].boot_power_limit_watts is None

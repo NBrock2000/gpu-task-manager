@@ -98,7 +98,7 @@ def test_simulated_compute_percent_is_sometimes_unreported():
     assert reported and all(0 <= v <= 100 for v in reported)
 
 
-def test_setting_a_simulated_cards_power_limit_changes_only_that_cards_live_limit():
+def test_setting_a_simulated_cards_power_limit_changes_only_that_card():
     source = SimulatedReadingsSource(seed=1)
 
     source.set_power_limit(1, 250)
@@ -108,6 +108,28 @@ def test_setting_a_simulated_cards_power_limit_changes_only_that_cards_live_limi
     assert cards[0].power_limit_watts == 180
     for _ in range(50):
         assert all(card.power_draw_watts <= card.power_limit_watts for card in source.read().cards)
+
+
+def test_simulated_cards_start_with_matching_live_and_boot_power_limits():
+    cards = SimulatedReadingsSource(seed=1).read().cards
+
+    assert [(c.power_limit_watts, c.boot_power_limit_watts) for c in cards] == [(180, 180), (180, 180)]
+
+
+def test_a_change_from_the_page_sets_the_simulated_cards_boot_power_limit_too():
+    source = SimulatedReadingsSource(seed=1)
+
+    assert source.set_power_limit(1, 250) is None
+
+    cards = source.read().cards
+    assert [(c.power_limit_watts, c.boot_power_limit_watts) for c in cards] == [(180, 180), (250, 250)]
+
+
+def test_a_simulated_manual_change_sets_only_the_live_power_limit():
+    source = SimulatedReadingsSource(seed=1, manual_power_limits={0: 220})
+
+    cards = source.read().cards
+    assert [(c.power_limit_watts, c.boot_power_limit_watts) for c in cards] == [(220, 180), (180, 180)]
 
 
 def test_simulated_power_limit_outside_the_cards_range_is_refused():

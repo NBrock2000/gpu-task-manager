@@ -31,7 +31,7 @@ def readings(*utilization: int) -> Readings:
                         vram_used_bytes=0, vram_total_bytes=32,
                         gpu_temperature_c=40, vram_temperature_c=40,
                         power_draw_watts=50.0, power_limit_watts=180.0,
-                        power_limit_min_watts=150.0, power_limit_max_watts=300.0,
+                        power_limit_min_watts=150.0, power_limit_max_watts=300.0, boot_power_limit_watts=180.0,
                         sm_clock_mhz=135, memory_clock_mhz=877, thermal_throttle=False)
             for i, u in enumerate(utilization)
         ),

@@ -30,7 +30,15 @@ The port is 7070 unless you change it, either in `config.toml` (copy `config.exa
 
 ### Try the Power limit setter
 
-With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card.
+With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card (both its live Power limit and its Boot power limit, as on the Machine).
+
+To see the "returns to X W after reboot" note, pretend someone ran `nvidia-smi -i 1 -pl 250` by hand, which changes only the live Power limit:
+
+```sh
+uv run python -m gpu_task_manager --simulate-manual-power-limit 1:250
+```
+
+Card 1 then runs at 250 W with a Boot power limit of 180 W. Setting its Power limit from the page makes the two match again and the note goes away. Repeat the option for more Cards.
 
 ### Make a simulated Card overheat
 
@@ -59,7 +67,8 @@ cd web && npm install && npm test && npm run typecheck   # page (TypeScript)
 | `gpu_task_manager/server.py` | HTTP server: the page, `GET /api/readings` (latest sample) and `GET /api/history[?since=<time>]` (utilization history) as JSON, `POST /api/power-limit` and `GET /api/power-unlock`. Python stdlib only. |
 | `gpu_task_manager/power.py` | Setting a Power limit: the `PowerLimitSetter` interface, the real one (runs the helper through sudo) and the 15-minute unlock after the power password. Simulated Cards set their own. |
 | `gpu_task_manager/power_password.py` | Hashes and checks the power password (scrypt). |
-| `helper/set_power_limit.py` | The root-only helper install.sh copies outside the clone: `set-power-limit CARD WATTS`, nothing else. |
+| `helper/set_power_limit.py` | The root-only helper install.sh copies outside the clone: `set-power-limit CARD WATTS`, nothing else. It sets the live Power limit, then makes it the Card's Boot power limit by giving each Card its own `nvidia-smi -i N -pl W` line in `/etc/systemd/system/gpu-power-limit.service` (the original file is kept once as `gpu-power-limit.service.bak`). Exit 3 means the live change was made but that file was missing or in a shape it won't edit. |
+| `gpu_task_manager/boot_power_limit.py` | Reads each Card's Boot power limit from `gpu-power-limit.service` (read-only; the helper keeps its own copy of the same rules). |
 | `gpu_task_manager/history.py` | Samples the readings source about once a second on its own thread and keeps the last hour in memory. |
 | `install.sh` | Installs or updates the app as a systemd service on the Machine. |
 | `gpu_task_manager/config.py` | Reads the optional TOML config file. |

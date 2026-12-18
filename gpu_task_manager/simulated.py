@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from .power import PowerLimitError
 from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
@@ -71,25 +71,41 @@ class SimulatedReadingsSource:
     that aren't hot regularly hit their Power limit, which is not Thermal throttle.
     """
 
-    def __init__(self, card_count: int = 2, seed: int | None = None, hot_cards: Iterable[int] = ()) -> None:
+    def __init__(
+        self,
+        card_count: int = 2,
+        seed: int | None = None,
+        hot_cards: Iterable[int] = (),
+        manual_power_limits: Mapping[int, float] | None = None,
+    ) -> None:
+        """``manual_power_limits`` ({Card: watts}) pretends someone ran ``nvidia-smi -pl``
+        by hand: it changes only those Cards' live Power limit, not their Boot power limit."""
         self._rng = random.Random(seed)
         self._hot = set(hot_cards)
         self._utilization = [self._rng.uniform(20, 80) for _ in range(card_count)]
         self._vram_fraction = [self._rng.uniform(0.2, 0.7) for _ in range(card_count)]
         self._temperature = [self._rng.uniform(40, 60) for _ in range(card_count)]
         self._system_fraction = self._rng.uniform(0.2, 0.5)
-        self._power_limit = [POWER_LIMIT_WATTS] * card_count
+        self._boot_power_limit = [POWER_LIMIT_WATTS] * card_count
+        self._power_limit = list(self._boot_power_limit)
+        for index, watts in (manual_power_limits or {}).items():
+            self._check_power_limit(index, watts)
+            self._power_limit[index] = float(watts)
 
     def set_power_limit(self, card_index: int, watts: int) -> None:
-        """Change a simulated Card's live Power limit (the ``PowerLimitSetter`` for local runs)."""
+        """Change a simulated Card's live and Boot power limit (the ``PowerLimitSetter`` for local runs)."""
+        self._check_power_limit(card_index, watts)
+        self._power_limit[card_index] = float(watts)
+        self._boot_power_limit[card_index] = float(watts)
+
+    def _check_power_limit(self, card_index: int, watts: float) -> None:
         if not 0 <= card_index < len(self._power_limit):
             raise PowerLimitError(f"There is no Card {card_index} on this Machine.")
         if not POWER_LIMIT_MIN_WATTS <= watts <= POWER_LIMIT_MAX_WATTS:
             raise PowerLimitError(
                 f"Card {card_index}'s Power limit must be between {POWER_LIMIT_MIN_WATTS:g} and "
-                f"{POWER_LIMIT_MAX_WATTS:g} W, not {watts} W."
+                f"{POWER_LIMIT_MAX_WATTS:g} W, not {watts:g} W."
             )
-        self._power_limit[card_index] = float(watts)
 
     def _processes(self, card_index: int, card_vram_used: int) -> tuple[GpuProcessReading, ...]:
         rng = self._rng
@@ -168,6 +184,7 @@ class SimulatedReadingsSource:
             power_limit_watts=power_limit,
             power_limit_min_watts=POWER_LIMIT_MIN_WATTS,
             power_limit_max_watts=POWER_LIMIT_MAX_WATTS,
+            boot_power_limit_watts=self._boot_power_limit[index],
             sm_clock_mhz=sm_clock,
             memory_clock_mhz=MEMORY_CLOCK_MHZ,
             thermal_throttle=hot,

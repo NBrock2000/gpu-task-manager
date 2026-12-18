@@ -185,11 +185,13 @@ def make_server(
                 token = self.new_unlock_token = unlocks.unlock()
             _check_in_range(history.read(), card, watts)
             try:
-                power_limit_setter.set_power_limit(card, watts)
+                boot_problem = power_limit_setter.set_power_limit(card, watts)
             except PowerLimitError as error:
                 raise _Refusal(HTTPStatus.BAD_GATEWAY, str(error)) from None
             return {"card": card, "power_limit_watts": watts, "unlocked": True,
-                    "seconds_left": unlocks.seconds_left(token)}
+                    "seconds_left": unlocks.seconds_left(token),
+                    "boot_power_limit_saved": boot_problem is None,
+                    "boot_power_limit_problem": boot_problem}
 
         def _refuse_other_sites(self) -> None:
             # Another site's form can't send JSON without asking first (a CORS preflight,

@@ -2,7 +2,8 @@
 
 Cards, their VRAM and their GPU Processes come from NVML (the ``pynvml`` module
 of the ``nvidia-ml-py`` package). A GPU Process's name, command line and Linux
-user come from /proc; System memory from /proc/meminfo.
+user come from /proc; System memory from /proc/meminfo; each Card's Boot power limit
+from gpu-power-limit.service.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from .boot_power_limit import UNIT_PATH as BOOT_UNIT_PATH
+from .boot_power_limit import read_boot_power_limits
 from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 
 PROC_ROOT = Path("/proc")
@@ -40,6 +43,7 @@ class NvmlReadingsSource:
         proc_root: Path = PROC_ROOT,
         passwd_path: Path = PASSWD_PATH,
         clock: Callable[[], float] = time.time,
+        boot_unit_path: Path = BOOT_UNIT_PATH,
     ) -> None:
         if nvml is None:
             import pynvml as nvml
@@ -47,21 +51,24 @@ class NvmlReadingsSource:
         self._proc_root = proc_root
         self._passwd_path = passwd_path
         self._clock = clock
+        self._boot_unit_path = boot_unit_path
         nvml.nvmlInit()
         self._handles = [nvml.nvmlDeviceGetHandleByIndex(i) for i in range(nvml.nvmlDeviceGetCount())]
         self._names = [_text(nvml.nvmlDeviceGetName(h)) for h in self._handles]
 
     def read(self) -> Readings:
         users = _read_users(self._passwd_path)
+        boot_limits = read_boot_power_limits(self._boot_unit_path, len(self._handles))
         return Readings(
             system_memory=read_system_memory(self._proc_root / "meminfo"),
-            cards=tuple(self._read_card(i, h, users) for i, h in enumerate(self._handles)),
+            cards=tuple(self._read_card(i, h, users, boot_limits[i]) for i, h in enumerate(self._handles)),
         )
 
     def close(self) -> None:
         self._nvml.nvmlShutdown()
 
-    def _read_card(self, index: int, handle: Any, users: dict[int, str]) -> CardReading:
+    def _read_card(self, index: int, handle: Any, users: dict[int, str],
+                   boot_power_limit_watts: float | None) -> CardReading:
         nvml = self._nvml
         memory = self._memory_info(handle)
         power_min_mw, power_max_mw = nvml.nvmlDeviceGetPowerManagementLimitConstraints(handle)
@@ -79,6 +86,7 @@ class NvmlReadingsSource:
             power_limit_watts=round(nvml.nvmlDeviceGetPowerManagementLimit(handle) / 1000, 1),
             power_limit_min_watts=round(power_min_mw / 1000, 1),
             power_limit_max_watts=round(power_max_mw / 1000, 1),
+            boot_power_limit_watts=boot_power_limit_watts,
             sm_clock_mhz=int(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_SM)),
             memory_clock_mhz=int(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_MEM)),
             thermal_throttle=self._thermal_throttle(handle),

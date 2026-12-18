@@ -47,6 +47,8 @@ class CardReading:
     """Lowest Power limit this Card supports."""
     power_limit_max_watts: float
     """Highest Power limit this Card supports."""
+    boot_power_limit_watts: float | None
+    """The Power limit the Card gets when the Machine starts; None if unknown."""
     sm_clock_mhz: int
     memory_clock_mhz: int
     thermal_throttle: bool

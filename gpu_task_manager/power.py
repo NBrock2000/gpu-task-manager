@@ -19,6 +19,8 @@ from typing import Protocol
 HELPER_PATH = "/usr/local/libexec/gpu-task-manager/set-power-limit"
 UNLOCK_SECONDS = 15 * 60
 HELPER_REFUSED = 2
+# The live Power limit was set, but the Boot power limit was not saved.
+HELPER_BOOT_NOT_SAVED = 3
 
 
 class PowerLimitError(Exception):
@@ -26,8 +28,12 @@ class PowerLimitError(Exception):
 
 
 class PowerLimitSetter(Protocol):
-    def set_power_limit(self, card_index: int, watts: int) -> None:
-        """Set Card ``card_index``'s live Power limit, or raise ``PowerLimitError``."""
+    def set_power_limit(self, card_index: int, watts: int) -> str | None:
+        """Set Card ``card_index``'s live and Boot power limit, or raise ``PowerLimitError``.
+
+        Returns None when both were set, or (in words for the page) why only the
+        live Power limit was set and the Boot power limit was not saved.
+        """
         ...
 
 
@@ -39,15 +45,17 @@ class SudoHelperPowerLimitSetter:
         self._helper_path = helper_path
         self._run = run
 
-    def set_power_limit(self, card_index: int, watts: int) -> None:
+    def set_power_limit(self, card_index: int, watts: int) -> str | None:
         try:
             done = self._run(["sudo", "-n", self._helper_path, str(card_index), str(watts)],
                              capture_output=True, text=True, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise PowerLimitError(f"Could not run the Power limit helper: {error}") from None
         if done.returncode == 0:
-            return
+            return None
         reason = (done.stderr or done.stdout).strip()
+        if done.returncode == HELPER_BOOT_NOT_SAVED:
+            return done.stderr.strip() or "The Boot power limit was not saved."
         if done.returncode == HELPER_REFUSED:
             raise PowerLimitError(reason)
         if reason.startswith("sudo:"):

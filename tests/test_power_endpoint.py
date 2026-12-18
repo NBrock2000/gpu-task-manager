@@ -18,14 +18,16 @@ PASSWORD_HASH = hash_power_password(PASSWORD)
 
 
 class FakeSetter:
-    def __init__(self, error=None):
+    def __init__(self, error=None, boot_not_saved=None):
         self.calls = []
         self.error = error
+        self.boot_not_saved = boot_not_saved
 
     def set_power_limit(self, card_index, watts):
         if self.error:
             raise PowerLimitError(self.error)
         self.calls.append((card_index, watts))
+        return self.boot_not_saved
 
 
 class Clock:
@@ -99,6 +101,20 @@ def test_correct_password_sets_the_power_limit(start):
     assert setter.calls == [(0, 250)]
     assert body["power_limit_watts"] == 250
     assert body["unlocked"] is True
+    assert body["boot_power_limit_saved"] is True
+    assert body["boot_power_limit_problem"] is None
+
+
+def test_the_page_hears_why_the_boot_power_limit_was_not_saved(start):
+    reason = "Card 0 is now at 250 W, but its Boot power limit was not saved because the file does not exist."
+    page, setter, _ = start(setter=FakeSetter(boot_not_saved=reason))
+
+    status, _, body = page.set_limit(0, 250, PASSWORD)
+
+    assert status == 200
+    assert setter.calls == [(0, 250)]
+    assert body["boot_power_limit_saved"] is False
+    assert body["boot_power_limit_problem"] == reason
 
 
 def test_missing_password_changes_nothing_and_says_why(start):

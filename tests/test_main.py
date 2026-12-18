@@ -97,6 +97,12 @@ def test_simulate_hot_card_flag_makes_that_simulated_card_overheat(tmp_path):
     assert [card["thermal_throttle"] for card in cards] == [False, True]
 
 
+def test_simulate_manual_power_limit_flag_changes_only_that_cards_live_limit(tmp_path):
+    server = build_server(["--config", local_config(tmp_path), "--simulate-manual-power-limit", "1:250"])
+    cards = get_readings(server)["cards"]
+    assert [(c["power_limit_watts"], c["boot_power_limit_watts"]) for c in cards] == [(180, 180), (250, 180)]
+
+
 def test_temperature_thresholds_from_the_config_file_reach_the_page(tmp_path):
     server = build_server(["--config", local_config(tmp_path, "[temperature.gpu]\namber_c = 60\n")])
     thresholds = get_readings(server)["temperature_thresholds"]
