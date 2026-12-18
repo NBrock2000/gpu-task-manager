@@ -386,3 +386,53 @@ def test_the_boot_file_path_cannot_come_from_the_command_line(unit, capsys):
     assert code == helper.REFUSED
     assert read_unit(unit) == ORIGINAL_UNIT
     assert load_helper().UNIT_PATH == Path("/etc/systemd/system/gpu-power-limit.service")
+
+
+# The real file on llm-server: no Type= (so systemd treats it as Type=simple), -pm 1
+# as ExecStartPre=. systemd refuses to load a non-oneshot unit with two ExecStart=.
+SIMPLE_UNIT = """\
+[Unit]
+Description=Set NVIDIA persistence mode and power limit
+After=nvidia-persistenced.service
+
+[Service]
+ExecStartPre=/usr/bin/nvidia-smi -pm 1
+ExecStart=/usr/bin/nvidia-smi -pl 180
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+@pytest.mark.parametrize("service_type", ["", "Type=simple\n", "Type=exec\n"])
+def test_a_unit_that_is_not_oneshot_is_never_given_two_execstart_lines(unit, service_type, capsys):
+    original = SIMPLE_UNIT.replace("[Service]\n", f"[Service]\n{service_type}")
+    unit.write_text(original, newline="\n")
+
+    code, smi, systemctl = set_with_unit(["1", "250"], unit)
+
+    assert code == helper.BOOT_NOT_SAVED
+    assert smi.changes == [["-i", "1", "-pl", "250"]]
+    assert read_unit(unit) == original
+    assert not helper.backup_path(unit).exists()
+    assert systemctl.calls == []
+    err = capsys.readouterr().err
+    assert "Boot power limit was not saved" in err
+    assert "Type=oneshot" in err
+
+
+def test_a_oneshot_unit_with_execstartpre_gets_one_line_per_card(unit, capsys):
+    unit.write_text(SIMPLE_UNIT.replace("[Service]\n", "[Service]\nType=oneshot\n"), newline="\n")
+
+    assert set_with_unit(["1", "250"], unit)[0] == helper.OK
+    assert ("ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n"
+            in read_unit(unit))
+
+
+def test_a_single_card_unit_that_is_not_oneshot_can_still_be_saved(unit, capsys):
+    unit.write_text(SIMPLE_UNIT, newline="\n")
+
+    code, _, _ = set_with_unit(["0", "250"], unit, smi=FakeNvidiaSmi(ranges=((150.0, 300.0),)))
+
+    assert code == helper.OK
+    assert read_unit(unit) == SIMPLE_UNIT.replace("-pl 180", "-i 0 -pl 250")

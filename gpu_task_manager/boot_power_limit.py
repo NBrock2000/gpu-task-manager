@@ -25,8 +25,9 @@ def read_boot_power_limits(unit_path: Path, card_count: int) -> tuple[float | No
     """Each Card's Boot power limit in watts, by Card index; None where it is unknown.
 
     Unknown means the file is missing or unreadable, sets no limit for that Card,
-    or has a Power limit line in a shape the helper would not edit either (then no
-    Card's value is trusted).
+    or has a Power limit line in a shape the helper would not edit either, or has
+    several ExecStart= lines without Type=oneshot, which systemd refuses to load
+    (then no Card's value is trusted).
     """
     unknown: tuple[float | None, ...] = (None,) * card_count
     try:
@@ -45,12 +46,23 @@ def _parse(text: str, card_count: int) -> dict[int, float] | None:
         return None
     limits: dict[int, float] = {}
     section = ""
+    service_type = "simple"  # systemd's default when there is no Type=
+    exec_starts = 0
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
             section = stripped
             continue
-        if stripped.startswith(("#", ";")) or "nvidia-smi" not in stripped:
+        if stripped.startswith(("#", ";")):
+            continue
+        if section == "[Service]" and "=" in stripped:
+            key, value = (part.strip() for part in stripped.split("=", 1))
+            if key == "Type":
+                service_type = value
+            elif key == "ExecStart":
+                # An empty ExecStart= clears the earlier ones, as in systemd.
+                exec_starts = exec_starts + 1 if value else 0
+        if "nvidia-smi" not in stripped:
             continue
         if "-pl" not in stripped and "power-limit" not in stripped:
             continue
@@ -62,4 +74,6 @@ def _parse(text: str, card_count: int) -> dict[int, float] | None:
             limits = dict.fromkeys(range(card_count), watts)
         else:
             limits[int(match.group("card"))] = watts
+    if exec_starts > 1 and service_type != "oneshot":
+        return None  # systemd refuses to load the unit, so nothing is applied at boot
     return limits

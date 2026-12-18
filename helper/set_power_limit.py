@@ -19,7 +19,9 @@ editing /etc/systemd/system/gpu-power-limit.service: the single
 exactly as it was. Before its first edit it saves the original file next to it as
 gpu-power-limit.service.bak (an existing backup is never replaced). It only
 understands plain ``ExecStart=/usr/bin/nvidia-smi ...`` lines; any other shape is
-left untouched and reported.
+left untouched and reported. It never writes a unit systemd would refuse to load:
+several ``ExecStart=`` lines need ``Type=oneshot``, so a unit without it (no
+``Type=`` means simple) is also left untouched and reported.
 
 Exit codes: 0 done, 2 refused (nothing changed), 1 nvidia-smi failed,
 3 live Power limit set but the Boot power limit was not saved (reason on stderr).
@@ -208,7 +210,36 @@ def rewrite_boot_power_limit(text: str, card: int, watts: int, card_count: int) 
             out.append(block)
         elif number not in positions:
             out.append(line)
-    return "".join(out)
+    new_text = "".join(out)
+    if not systemd_would_load(new_text):
+        raise BootFileProblem(
+            "gpu-power-limit.service is not Type=oneshot, so systemd would refuse the one "
+            "ExecStart= line per Card it needs (add Type=oneshot under [Service] by hand first)"
+        )
+    return new_text
+
+
+def systemd_would_load(text: str) -> bool:
+    """False if ``text`` has several ExecStart= lines without Type=oneshot, which systemd rejects.
+
+    No Type= means Type=simple. An empty ``ExecStart=`` clears the earlier ones, as in systemd.
+    """
+    service_type = "simple"
+    exec_starts = 0
+    section = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped
+            continue
+        if section != "[Service]" or stripped.startswith(("#", ";")) or "=" not in stripped:
+            continue
+        key, value = (part.strip() for part in stripped.split("=", 1))
+        if key == "Type":
+            service_type = value
+        elif key == "ExecStart":
+            exec_starts = exec_starts + 1 if value else 0
+    return exec_starts <= 1 or service_type == "oneshot"
 
 
 def save_boot_power_limit(card: int, watts: int, card_count: int, unit_path: Path) -> bool:
