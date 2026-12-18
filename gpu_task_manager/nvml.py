@@ -20,7 +20,6 @@ from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryRead
 
 PROC_ROOT = Path("/proc")
 PASSWD_PATH = Path("/etc/passwd")
-MEMINFO_PATH = PROC_ROOT / "meminfo"
 
 # NVML field value types -> which member of the value union holds the number.
 _VALUE_MEMBERS = {0: "dVal", 1: "uiVal", 2: "ulVal", 3: "ullVal", 4: "sllVal", 5: "siVal", 6: "usVal"}
@@ -106,7 +105,8 @@ class NvmlReadingsSource:
         ambiguous HwSlowdown (thermal or external power brake) do not."""
         nvml = self._nvml
         # nvidia-ml-py renamed "throttle reasons" to "clocks event reasons".
-        get_reasons = getattr(nvml, "nvmlDeviceGetCurrentClocksEventReasons", None)             or nvml.nvmlDeviceGetCurrentClocksThrottleReasons
+        get_reasons = (getattr(nvml, "nvmlDeviceGetCurrentClocksEventReasons", None)
+                       or nvml.nvmlDeviceGetCurrentClocksThrottleReasons)
         thermal = nvml.nvmlClocksEventReasonSwThermalSlowdown | nvml.nvmlClocksEventReasonHwThermalSlowdown
         return bool(get_reasons(handle) & thermal)
 
@@ -197,7 +197,7 @@ def _read_users(path: Path) -> dict[int, str]:
     return users
 
 
-def read_system_memory(path: Path = MEMINFO_PATH) -> SystemMemoryReading:
+def read_system_memory(path: Path) -> SystemMemoryReading:
     """Used = MemTotal - MemAvailable, the same "used" that ``free`` shows."""
     fields: dict[str, int] = {}
     for line in path.read_text(encoding="ascii").splitlines():

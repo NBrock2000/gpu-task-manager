@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import SOURCES, load_config
+from .config import NVML_SOURCE, SOURCES, load_config
 from .power import PowerLimitError, PowerLimitSetter, SudoHelperPowerLimitSetter
 from .power_password import hash_power_password, read_power_password_hash
 from .readings import ReadingsSource
@@ -33,6 +34,16 @@ def _card_watts(text: str) -> tuple[int, float]:
         raise argparse.ArgumentTypeError(f"expected CARD:WATTS such as 1:250, not {text!r}") from None
 
 
+@dataclass(frozen=True)
+class Startup:
+    """The built server, and what the startup lines say about it."""
+
+    server: ThreadingHTTPServer
+    real_cards: bool
+    # Set only when the simulated Cards' built-in power password is in use.
+    simulated_power_password: str | None
+
+
 def build_server(
     argv: list[str] | None = None, nvml: Any | None = None, proc_root: Path | None = None
 ) -> ThreadingHTTPServer:
@@ -40,6 +51,13 @@ def build_server(
 
     ``nvml`` and ``proc_root`` stand in for ``pynvml`` and /proc in tests.
     """
+    return start_up(argv, nvml, proc_root).server
+
+
+def start_up(
+    argv: list[str] | None = None, nvml: Any | None = None, proc_root: Path | None = None
+) -> Startup:
+    """``build_server``, also saying what the startup lines need to print."""
     parser = argparse.ArgumentParser(prog="gpu_task_manager", description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH,
                         help="TOML config file (default: ./config.toml; optional)")
@@ -61,7 +79,7 @@ def build_server(
     simulated_password = None
     source: ReadingsSource
     setter: PowerLimitSetter
-    if source_name == "nvml":
+    if source_name == NVML_SOURCE:
         from .nvml import PROC_ROOT, NvmlReadingsSource
 
         source = NvmlReadingsSource(nvml=nvml, proc_root=proc_root or PROC_ROOT)
@@ -78,20 +96,18 @@ def build_server(
     server = make_server(source, host=config.host, port=port,
                          temperature_thresholds=config.temperature_thresholds,
                          power_limit_setter=setter, power_password_hash=password_hash)
-    server.source_name = source_name  # type: ignore[attr-defined]  # for the startup line
-    server.simulated_power_password = simulated_password  # type: ignore[attr-defined]
-    return server
+    return Startup(server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password)
 
 
 def main(argv: list[str] | None = None) -> None:
-    server = build_server(argv)
+    startup = start_up(argv)
+    server = startup.server
     host, port = server.server_address[:2]
-    cards = "real Cards via NVML" if getattr(server, "source_name", "") == "nvml" else "simulated Cards"
+    cards = "real Cards via NVML" if startup.real_cards else "simulated Cards"
     print(f"GPU Task Manager on http://{'localhost' if host == '0.0.0.0' else host}:{port} ({cards})",
           flush=True)
-    simulated_password = getattr(server, "simulated_power_password", None)
-    if simulated_password:
-        print(f"Power password for the simulated Cards: {simulated_password}", flush=True)
+    if startup.simulated_power_password:
+        print(f"Power password for the simulated Cards: {startup.simulated_power_password}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

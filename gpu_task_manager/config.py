@@ -10,8 +10,10 @@ from typing import Any
 DEFAULT_PORT = 7070
 DEFAULT_HOST = "0.0.0.0"
 # Local runs get simulated Cards; install.sh writes source = "nvml" on the Machine.
-DEFAULT_SOURCE = "simulated"
-SOURCES = ("simulated", "nvml")
+SIMULATED_SOURCE = "simulated"
+NVML_SOURCE = "nvml"
+DEFAULT_SOURCE = SIMULATED_SOURCE
+SOURCES = (SIMULATED_SOURCE, NVML_SOURCE)
 
 
 @dataclass(frozen=True)
