@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from collections.abc import Callable
 from http import HTTPStatus
@@ -115,6 +116,7 @@ def make_server(
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
     unlocks = PowerUnlocks(clock=clock)
+    power_limit_change = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         # Set when this request entered the right password; sent as the unlock cookie.
@@ -185,7 +187,9 @@ def make_server(
                 token = self.new_unlock_token = unlocks.unlock()
             _check_in_range(history.read(), card, watts)
             try:
-                boot_problem = power_limit_setter.set_power_limit(card, watts)
+                # One change at a time: each rewrites the whole boot file (see the helper).
+                with power_limit_change:
+                    boot_problem = power_limit_setter.set_power_limit(card, watts)
             except PowerLimitError as error:
                 raise _Refusal(HTTPStatus.BAD_GATEWAY, str(error)) from None
             return {"card": card, "power_limit_watts": watts, "unlocked": True,

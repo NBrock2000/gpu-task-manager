@@ -2,7 +2,9 @@
 and the guard against other sites posting to the page."""
 
 import json
+from dataclasses import replace
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -75,11 +77,11 @@ class Page:
 def start():
     servers = []
 
-    def start(setter=None, password_hash=PASSWORD_HASH, clock=None):
+    def start(setter=None, password_hash=PASSWORD_HASH, clock=None, readings=FIXED):
         setter = setter or FakeSetter()
         clock = clock or Clock()
         server = make_server(
-            FixedReadingsSource(FIXED), host="127.0.0.1", port=0, clock=clock, sample_interval_seconds=3600,
+            FixedReadingsSource(readings), host="127.0.0.1", port=0, clock=clock, sample_interval_seconds=3600,
             power_limit_setter=setter, power_password_hash=password_hash,
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -321,3 +323,33 @@ def test_a_right_password_unlocks_even_when_the_watts_are_refused(start):
     assert body["unlocked"] is True
     assert page.set_limit(0, 200)[0] == 200
     assert setter.calls == [(0, 200)]
+
+
+class BootFileSetter:
+    """Reads the Boot power limits, takes a moment, then writes them all back, like the helper."""
+
+    def __init__(self):
+        self.boot = {0: 180, 1: 180}
+
+    def set_power_limit(self, card_index, watts):
+        boot = dict(self.boot)
+        time.sleep(0.2)
+        boot[card_index] = watts
+        self.boot = boot
+
+
+def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_limit(start):
+    two_cards = replace(FIXED, cards=(FIXED.cards[0], replace(FIXED.cards[0], index=1)))
+    first_tab, setter, _ = start(setter=BootFileSetter(), readings=two_cards)
+    second_tab = Page(first_tab.base)
+    for tab in (first_tab, second_tab):
+        assert tab.set_limit(0, 180, PASSWORD)[0] == 200
+
+    changes = [threading.Thread(target=first_tab.set_limit, args=(0, 250)),
+               threading.Thread(target=second_tab.set_limit, args=(1, 200))]
+    for change in changes:
+        change.start()
+    for change in changes:
+        change.join(timeout=5)
+
+    assert setter.boot == {0: 250, 1: 200}

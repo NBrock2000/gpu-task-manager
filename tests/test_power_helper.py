@@ -4,9 +4,11 @@ The helper is a standalone script (installed outside the clone), so it is loaded
 from its file rather than imported from the package.
 """
 
+import contextlib
 import importlib.util
 import os
 import stat
+import threading
 from pathlib import Path
 
 import pytest
@@ -427,6 +429,41 @@ def test_a_oneshot_unit_with_execstartpre_gets_one_line_per_card(unit, capsys):
     assert set_with_unit(["1", "250"], unit)[0] == helper.OK
     assert ("ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n"
             in read_unit(unit))
+
+
+def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_limit(unit, monkeypatch, capsys):
+    # Card 0 to 250 W and Card 1 to 200 W from two tabs: Card 1's helper starts while
+    # Card 0's is about to write. Both must not read the original "-pl 180".
+    # The real helper locks with flock (Linux only); a thread lock stands in here.
+    shared = threading.Lock()
+
+    @contextlib.contextmanager
+    def boot_file_lock(unit_path):
+        with shared:
+            yield
+
+    def change(card, watts):
+        helper.main([card, watts], nvidia_smi=FakeNvidiaSmi(), unit_path=unit, systemctl=FakeSystemctl(),
+                    boot_file_lock=boot_file_lock)
+
+    card_1 = threading.Thread(target=change, args=("1", "200"))
+    real_replace = helper._replace_atomically
+
+    def replace_while_card_1_starts(unit_path, content, stat):
+        if not card_1.is_alive() and card_1.ident is None:
+            card_1.start()
+            card_1.join(timeout=0.5)  # with no lock, Card 1's whole change runs here
+        real_replace(unit_path, content, stat)
+
+    monkeypatch.setattr(helper, "_replace_atomically", replace_while_card_1_starts)
+
+    change("0", "250")
+    card_1.join(timeout=5)
+
+    assert read_unit(unit) == unit_with(
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 250",
+        "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 200",
+    )
 
 
 def test_a_single_card_unit_that_is_not_oneshot_can_still_be_saved(unit, capsys):

@@ -36,8 +36,14 @@ import stat as statmodule
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # not Linux: only the tests run there, and they pass their own lock
+    fcntl = None  # type: ignore[assignment]
 
 NVIDIA_SMI = "/usr/bin/nvidia-smi"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -67,6 +73,8 @@ _POWER_LIMIT_LINE = re.compile(
 NvidiaSmi = Callable[[Sequence[str]], "tuple[int, str, str]"]
 # Same for systemctl.
 Systemctl = Callable[[Sequence[str]], "tuple[int, str, str]"]
+# Held around reading, editing and replacing the unit file. Tests pass a fake.
+BootFileLock = Callable[[Path], AbstractContextManager[None]]
 
 
 class Refused(Exception):
@@ -272,6 +280,27 @@ def save_boot_power_limit(card: int, watts: int, card_count: int, unit_path: Pat
     return True
 
 
+@contextlib.contextmanager
+def lock_unit_folder(unit_path: Path) -> Iterator[None]:
+    """Hold an exclusive flock on the unit file's folder, so two helpers edit one at a time.
+
+    The folder rather than the file, because the file is swapped for a new one on
+    every edit, and so no lock file is left lying around /etc/systemd/system.
+    """
+    if fcntl is None:
+        yield
+        return
+    try:
+        fd = os.open(unit_path.parent, os.O_RDONLY)
+    except OSError as error:
+        raise BootFileProblem(f"{unit_path.parent} could not be opened ({error.strerror})") from None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def backup_path(unit_path: Path) -> Path:
     return unit_path.with_name(unit_path.name + ".bak")
 
@@ -316,18 +345,23 @@ def main(
     *,
     unit_path: Path | None = None,
     systemctl: Systemctl | None = None,
+    boot_file_lock: BootFileLock | None = None,
 ) -> int:
-    """Run the helper. ``nvidia_smi``, ``unit_path`` and ``systemctl`` are for tests only."""
+    """Run the helper. Every argument after ``argv`` is for tests only."""
     nvidia_smi = nvidia_smi or run_nvidia_smi
     unit_path = unit_path or UNIT_PATH
     systemctl = systemctl or run_systemctl
+    boot_file_lock = boot_file_lock or lock_unit_folder
     try:
         card, watts = parse_request(argv)
         ranges = read_power_limit_ranges(nvidia_smi)
         check_in_range(card, watts, ranges)
         print(set_live_power_limit(card, watts, nvidia_smi))
         # The live change has been made; a problem with the boot file must not undo it.
-        if save_boot_power_limit(card, watts, len(ranges), unit_path):
+        # Locked, so a change to another Card at the same moment can't undo this one.
+        with boot_file_lock(unit_path):
+            saved = save_boot_power_limit(card, watts, len(ranges), unit_path)
+        if saved:
             # Only so systemd stops warning that the file changed; daemon-reload
             # starts nothing, so no Power limit is reapplied now.
             code, out, err = systemctl(["daemon-reload"])
