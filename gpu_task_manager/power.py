@@ -17,6 +17,7 @@ from typing import Protocol
 
 # Where install.sh puts helper/set_power_limit.py; root-owned, outside the clone.
 HELPER_PATH = "/usr/local/libexec/gpu-task-manager/set-power-limit"
+# The page's copy says the same (UNLOCK_MINUTES in web/src/powerSetter.ts); keep them in step.
 UNLOCK_SECONDS = 15 * 60
 HELPER_REFUSED = 2
 # The live Power limit was set, but the Boot power limit was not saved.

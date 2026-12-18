@@ -3,6 +3,9 @@
 // outside the once-a-second redraw, so the redraw never touches a slider being dragged
 // or a password being typed.
 import { escapeHtml } from "./render.js";
+// How long a browser stays unlocked after the power password. Mirrors UNLOCK_SECONDS
+// in gpu_task_manager/power.py (15 * 60); keep them in step.
+export const UNLOCK_MINUTES = 15;
 // The live Power limit is now `watts`; the setter stays open only to show `bootPowerLimitProblem`.
 export function powerSetterChanged(state, watts, bootPowerLimitProblem) {
     return { ...state, current: watts, watts, unlocked: true, busy: false, error: undefined, bootPowerLimitProblem };
@@ -15,7 +18,7 @@ export function openPowerSetter(card, unlocked) {
 }
 export function renderPowerSetter(state) {
     const password = state.unlocked
-        ? `<p class="note">This browser is unlocked for Power limit changes for up to 15 minutes.</p>`
+        ? `<p class="note">This browser is unlocked for Power limit changes for up to ${UNLOCK_MINUTES} minutes.</p>`
         : `<label class="field">Power password
       <input type="password" name="password" autocomplete="current-password" required data-testid="power-setter-password">
     </label>`;

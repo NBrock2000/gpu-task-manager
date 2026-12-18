@@ -6,6 +6,10 @@
 import type { CardReading } from "./readings.ts";
 import { escapeHtml } from "./render.ts";
 
+// How long a browser stays unlocked after the power password. Mirrors UNLOCK_SECONDS
+// in gpu_task_manager/power.py (15 * 60); keep them in step.
+export const UNLOCK_MINUTES = 15;
+
 export type PowerSetterState = {
   card: number;
   // Whole watts inside the Card's reported range.
@@ -14,7 +18,7 @@ export type PowerSetterState = {
   // The Card's live Power limit when the setter opened, and the slider's value.
   current: number;
   watts: number;
-  // Whether this browser already gave the power password in the last 15 minutes.
+  // Whether this browser already gave the power password in the last UNLOCK_MINUTES.
   unlocked: boolean;
   busy: boolean;
   error?: string;
@@ -36,7 +40,7 @@ export function openPowerSetter(card: CardReading, unlocked: boolean): PowerSett
 
 export function renderPowerSetter(state: PowerSetterState): string {
   const password = state.unlocked
-    ? `<p class="note">This browser is unlocked for Power limit changes for up to 15 minutes.</p>`
+    ? `<p class="note">This browser is unlocked for Power limit changes for up to ${UNLOCK_MINUTES} minutes.</p>`
     : `<label class="field">Power password
       <input type="password" name="password" autocomplete="current-password" required data-testid="power-setter-password">
     </label>`;

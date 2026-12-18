@@ -1,13 +1,21 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from gpu_task_manager.power import (
     HELPER_PATH,
+    UNLOCK_SECONDS,
     PowerLimitError,
     PowerUnlocks,
     SudoHelperPowerLimitSetter,
 )
+
+POWER_SETTER_TS = Path(__file__).resolve().parent.parent / "web" / "src" / "powerSetter.ts"
+
+
+def test_the_page_says_how_long_an_unlock_really_lasts():
+    assert f"export const UNLOCK_MINUTES = {UNLOCK_SECONDS // 60};" in POWER_SETTER_TS.read_text(encoding="utf-8")
 
 
 class FakeRun:

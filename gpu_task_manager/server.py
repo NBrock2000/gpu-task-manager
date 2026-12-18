@@ -106,7 +106,7 @@ def make_server(
 
     ``POST /api/power-limit`` changes a Card's Power limit through
     ``power_limit_setter`` once the browser has given the password matching
-    ``power_password_hash``; that browser then stays unlocked for 15 minutes
+    ``power_password_hash``; that browser then stays unlocked for ``UNLOCK_SECONDS``
     (timed by ``clock``). With no setter or no password nothing can be changed.
     Passwords are checked one at a time, and guessing pauses after a few wrong
     ones (see ``PowerPasswordChecks``).
