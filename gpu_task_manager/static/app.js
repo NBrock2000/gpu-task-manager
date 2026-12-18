@@ -1,6 +1,6 @@
 // Page entry point: poll the server and redraw. Logic lives in render.ts, history.ts,
 // poll.ts, powerSetter.ts and powerApi.ts.
-import { latestTime, mergeHistory } from "./history.js";
+import { EMPTY_HISTORY, latestTime, mergeHistory } from "./history.js";
 import { startPolling } from "./poll.js";
 import { fetchPowerUnlocked, setPowerLimit } from "./powerApi.js";
 import { openPowerSetter, powerSetterChanged, renderPowerSetter } from "./powerSetter.js";
@@ -15,7 +15,7 @@ let processSort = DEFAULT_PROCESS_SORT;
 let latest;
 // The page's copy of the server's history: the whole hour on the first fetch, then only
 // samples newer than the last one it has.
-let history = { window_seconds: 3600, times: [], cards: [] };
+let history = EMPTY_HISTORY;
 let setter;
 function draw() {
     if (latest)

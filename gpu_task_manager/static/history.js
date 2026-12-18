@@ -1,6 +1,8 @@
 // Shape of GET /api/history, plus pure helpers for keeping the page's copy current.
 // Mirrors History.to_json in gpu_task_manager/history.py; keep them in step.
 // Times are the server's clock (Unix seconds), so the page never mixes in its own.
+// Before the first fetch: no samples yet, and the server's one-hour window.
+export const EMPTY_HISTORY = { window_seconds: 3600, times: [], cards: [] };
 export function latestTime(history) {
     return history.times.at(-1);
 }

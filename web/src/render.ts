@@ -1,6 +1,6 @@
 // Turns one Readings snapshot into the page's HTML. Pure: no DOM, no fetch.
 
-import { latestTime, utilizationSeries } from "./history.ts";
+import { EMPTY_HISTORY, latestTime, utilizationSeries } from "./history.ts";
 import type { History, UtilizationPoint } from "./history.ts";
 import type { CardReading, GpuProcessReading, Readings, TemperatureThresholds, Threshold } from "./readings.ts";
 
@@ -227,8 +227,6 @@ function bootPowerLimitNote(card: CardReading): string {
   return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
 
-const NO_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };
-
 export type RenderOptions = {
   // How the GPU Process tables are sorted (default: VRAM, largest first).
   sort?: ProcessSort;
@@ -240,7 +238,7 @@ export type RenderOptions = {
 
 export function renderPage(
   readings: Readings,
-  { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY, powerSetterCard }: RenderOptions = {},
+  { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard }: RenderOptions = {},
 ): string {
   return `${topStrip(readings)}
   <div class="card-columns">${readings.cards

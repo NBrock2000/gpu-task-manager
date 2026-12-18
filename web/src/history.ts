@@ -13,6 +13,9 @@ export type History = {
   cards: CardHistory[];
 };
 
+// Before the first fetch: no samples yet, and the server's one-hour window.
+export const EMPTY_HISTORY: History = { window_seconds: 3600, times: [], cards: [] };
+
 export type UtilizationPoint = { time: number; percent: number };
 
 export function latestTime(history: History): number | undefined {

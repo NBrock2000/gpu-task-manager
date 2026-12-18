@@ -1,5 +1,5 @@
 // Turns one Readings snapshot into the page's HTML. Pure: no DOM, no fetch.
-import { latestTime, utilizationSeries } from "./history.js";
+import { EMPTY_HISTORY, latestTime, utilizationSeries } from "./history.js";
 const GIB = 1024 ** 3;
 const gb = (bytes) => (bytes / GIB).toFixed(1);
 const pct = (part, whole) => (whole > 0 ? (part / whole) * 100 : 0);
@@ -176,8 +176,7 @@ function bootPowerLimitNote(card) {
         return "";
     return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
-const NO_HISTORY = { window_seconds: 3600, times: [], cards: [] };
-export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = NO_HISTORY, powerSetterCard } = {}) {
+export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard } = {}) {
     return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
         .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard))
