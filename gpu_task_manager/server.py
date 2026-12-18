@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .config import TemperatureThresholds
 from .history import SAMPLE_INTERVAL_SECONDS, History, start_sampling
-from .power import UNLOCK_SECONDS, PowerLimitError, PowerLimitSetter, PowerUnlocks
+from .power import UNLOCK_SECONDS, PowerLimitError, PowerLimitSetter, PowerUnlocks, power_limit_range_problem
 from .power_password import PowerPasswordChecks, TooManyWrongPasswords
 from .readings import Readings, ReadingsSource
 
@@ -70,14 +70,10 @@ def _parse_power_limit_request(raw: bytes) -> tuple[int, int, str | None]:
 def _check_in_range(readings: Readings, card_index: int, watts: int) -> None:
     """The helper's own check, made here against the latest readings for a quick clear answer."""
     card = next((c for c in readings.cards if c.index == card_index), None)
-    if card is None:
-        raise _Refusal(HTTPStatus.UNPROCESSABLE_ENTITY, f"There is no Card {card_index} on this Machine.")
-    low, high = card.power_limit_min_watts, card.power_limit_max_watts
-    if not low <= watts <= high:
-        raise _Refusal(
-            HTTPStatus.UNPROCESSABLE_ENTITY,
-            f"Card {card_index}'s Power limit must be between {low:g} and {high:g} W, not {watts} W.",
-        )
+    power_limit_range = None if card is None else (card.power_limit_min_watts, card.power_limit_max_watts)
+    problem = power_limit_range_problem(card_index, watts, power_limit_range)
+    if problem:
+        raise _Refusal(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
 
 
 class _SamplingServer(ThreadingHTTPServer):

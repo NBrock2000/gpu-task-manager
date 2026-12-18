@@ -27,6 +27,20 @@ class PowerLimitError(Exception):
     """The Power limit was not changed; the message says why, in words for the page."""
 
 
+def power_limit_range_problem(card_index: int, watts: float, power_limit_range: tuple[float, float] | None) -> str | None:
+    """Why ``watts`` can't be Card ``card_index``'s Power limit, in words for the page, or None if it can.
+
+    ``power_limit_range`` is the Card's own (min, max) in watts, or None if there is
+    no such Card. The root-only helper keeps its own copy of this check on purpose.
+    """
+    if power_limit_range is None:
+        return f"There is no Card {card_index} on this Machine."
+    low, high = power_limit_range
+    if not low <= watts <= high:
+        return f"Card {card_index}'s Power limit must be between {low:g} and {high:g} W, not {watts:g} W."
+    return None
+
+
 class PowerLimitSetter(Protocol):
     def set_power_limit(self, card_index: int, watts: int) -> str | None:
         """Set Card ``card_index``'s live and Boot power limit, or raise ``PowerLimitError``.

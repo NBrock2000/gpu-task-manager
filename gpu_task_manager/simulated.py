@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterable, Mapping
 
-from .power import PowerLimitError
+from .power import PowerLimitError, power_limit_range_problem
 from .readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 
 GIB = 1024**3
@@ -99,13 +99,12 @@ class SimulatedReadingsSource:
         self._boot_power_limit[card_index] = float(watts)
 
     def _check_power_limit(self, card_index: int, watts: float) -> None:
-        if not 0 <= card_index < len(self._power_limit):
-            raise PowerLimitError(f"There is no Card {card_index} on this Machine.")
-        if not POWER_LIMIT_MIN_WATTS <= watts <= POWER_LIMIT_MAX_WATTS:
-            raise PowerLimitError(
-                f"Card {card_index}'s Power limit must be between {POWER_LIMIT_MIN_WATTS:g} and "
-                f"{POWER_LIMIT_MAX_WATTS:g} W, not {watts:g} W."
-            )
+        exists = 0 <= card_index < len(self._power_limit)
+        problem = power_limit_range_problem(
+            card_index, watts, (POWER_LIMIT_MIN_WATTS, POWER_LIMIT_MAX_WATTS) if exists else None
+        )
+        if problem:
+            raise PowerLimitError(problem)
 
     def _processes(self, card_index: int, card_vram_used: int) -> tuple[GpuProcessReading, ...]:
         rng = self._rng
