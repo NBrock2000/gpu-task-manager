@@ -77,6 +77,13 @@ test("an other Machine that answers shows its name and its Cards, read from its 
   assert.doesNotMatch(html, /not connected/);
 });
 
+test("an other Machine shows its Cards' utilization and VRAM but no temperatures", () => {
+  const html = renderOtherMachine({ machine: POD, connected: true, readings: podReadings, history: podHistory(100) });
+  assert.match(html, /data-testid="gauge-utilization"/);
+  assert.match(html, /data-testid="gauge-vram"/);
+  assert.doesNotMatch(html, /gauge-gpu-temperature|gauge-vram-temperature|°C/);
+});
+
 test("an other Machine refreshes like the main one, asking only for newer history", async (t) => {
   const urls: string[] = [];
   const { latest, stop } = watch(fakePod(() => true, podReadings, urls), t);

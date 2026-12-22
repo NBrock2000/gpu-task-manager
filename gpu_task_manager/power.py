@@ -28,7 +28,9 @@ class PowerLimitError(Exception):
     """The Power limit was not changed; the message says why, in words for the page."""
 
 
-def power_limit_range_problem(card_index: int, watts: float, power_limit_range: tuple[float, float] | None) -> str | None:
+def power_limit_range_problem(
+    card_index: int, watts: float, power_limit_range: tuple[float, float] | None
+) -> str | None:
     """Why ``watts`` can't be Card ``card_index``'s Power limit, in words for the page, or None if it can.
 
     ``power_limit_range`` is the Card's own (min, max) in watts, or None if there is
@@ -55,15 +57,21 @@ class PowerLimitSetter(Protocol):
 class SudoHelperPowerLimitSetter:
     """Runs ``sudo -n HELPER CARD WATTS``; the sudo rule allows only that helper."""
 
-    def __init__(self, helper_path: str = HELPER_PATH,
-                 run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run) -> None:
+    def __init__(
+        self, helper_path: str = HELPER_PATH, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    ) -> None:
         self._helper_path = helper_path
         self._run = run
 
     def set_power_limit(self, card_index: int, watts: int) -> str | None:
         try:
-            done = self._run(["sudo", "-n", self._helper_path, str(card_index), str(watts)],
-                             capture_output=True, text=True, timeout=30, check=False)
+            done = self._run(
+                ["sudo", "-n", self._helper_path, str(card_index), str(watts)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise PowerLimitError(f"Could not run the Power limit helper: {error}") from None
         if done.returncode == 0:

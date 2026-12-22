@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Rebuilds the page script when web/src changes, so the committed
+# gpu_task_manager/static/*.js always matches it. Turn on once per clone:
+#
+#   git config core.hooksPath .githooks
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+
+if git diff --cached --quiet -- web/src; then
+  exit 0
+fi
+
+echo "pre-commit: web/src changed; rebuilding gpu_task_manager/static/"
+cd "$root/web"
+if [ ! -d node_modules ]; then
+  npm ci
+fi
+npm run build --silent
+cd "$root"
+git add -- gpu_task_manager/static/

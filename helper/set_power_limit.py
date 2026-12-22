@@ -93,9 +93,7 @@ class BootFileProblem(Exception):
 
 
 def _run(program: str, args: Sequence[str]) -> tuple[int, str, str]:
-    done = subprocess.run(
-        [program, *args], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, check=False
-    )
+    done = subprocess.run([program, *args], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, check=False)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -116,9 +114,7 @@ def parse_request(argv: Sequence[str]) -> tuple[int, int]:
 
 def read_power_limit_ranges(nvidia_smi: NvidiaSmi) -> dict[int, tuple[float, float]]:
     """Each Card's supported Power limit range in watts, by Card index."""
-    code, out, err = nvidia_smi(
-        ["--query-gpu=index,power.min_limit,power.max_limit", "--format=csv,noheader,nounits"]
-    )
+    code, out, err = nvidia_smi(["--query-gpu=index,power.min_limit,power.max_limit", "--format=csv,noheader,nounits"])
     if code != 0:
         raise Failed(f"nvidia-smi could not list the Cards: {err.strip() or out.strip()}")
     ranges = {}
@@ -208,7 +204,7 @@ def rewrite_boot_power_limit(text: str, card: int, watts: int, card_count: int) 
     match = _POWER_LIMIT_LINE.match(first.strip())
     assert match is not None  # _scan_unit only returns lines that match
     command = match.group("command")
-    ending = first[len(first.rstrip("\r\n")):]
+    ending = first[len(first.rstrip("\r\n")) :]
     block = (ending or "\n").join(
         f"ExecStart={command} -i {index} -pl {limits[index]:g}" for index in sorted(limits)
     ) + ending
@@ -366,11 +362,16 @@ def main(
             # starts nothing, so no Power limit is reapplied now.
             code, out, err = systemctl(["daemon-reload"])
             if code != 0:
-                print(f"Saved the Boot power limit, but systemctl daemon-reload failed: "
-                      f"{err.strip() or out.strip()}", file=sys.stderr)
+                print(
+                    f"Saved the Boot power limit, but systemctl daemon-reload failed: {err.strip() or out.strip()}",
+                    file=sys.stderr,
+                )
     except BootFileProblem as problem:
-        print(f"Card {card} is now at {watts} W, but its Boot power limit was not saved because "
-              f"{problem}. It will go back to its old limit after a reboot.", file=sys.stderr)
+        print(
+            f"Card {card} is now at {watts} W, but its Boot power limit was not saved because "
+            f"{problem}. It will go back to its old limit after a reboot.",
+            file=sys.stderr,
+        )
         return BOOT_NOT_SAVED
     except Refused as refusal:
         print(refusal, file=sys.stderr)

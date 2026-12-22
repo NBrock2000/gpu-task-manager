@@ -50,9 +50,11 @@ def test_real_setter_reports_nothing_more_when_the_boot_power_limit_was_saved():
 
 
 def test_real_setter_passes_on_why_the_boot_power_limit_was_not_saved_without_failing():
-    reason = ("Card 1 is now at 250 W, but its Boot power limit was not saved because "
-              "/etc/systemd/system/gpu-power-limit.service does not exist. "
-              "It will go back to its old limit after a reboot.\n")
+    reason = (
+        "Card 1 is now at 250 W, but its Boot power limit was not saved because "
+        "/etc/systemd/system/gpu-power-limit.service does not exist. "
+        "It will go back to its old limit after a reboot.\n"
+    )
     run = FakeRun(returncode=3, stdout="Power limit for GPU ... was set to 250.00 W\n", stderr=reason)
 
     assert SudoHelperPowerLimitSetter(run=run).set_power_limit(1, 250) == reason.strip()

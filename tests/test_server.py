@@ -9,7 +9,6 @@ import pytest
 from gpu_task_manager.config import OtherMachine, TemperatureThresholds, Threshold
 from gpu_task_manager.readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 from gpu_task_manager.server import make_server
-from gpu_task_manager.simulated import SimulatedReadingsSource
 
 
 class FixedReadingsSource:

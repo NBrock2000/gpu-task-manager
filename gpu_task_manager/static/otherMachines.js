@@ -51,6 +51,7 @@ export function watchOtherMachine(machine, { fetch, onChange, intervalMs, timeou
 }
 // The Machine's own named section, or one dimmed line while it can't be reached.
 // Never a Power limit setter: the page's setter only talks to the Machine it was served from.
+// No temperature gauges either: other Machines are there to show how busy their Cards are.
 export function renderOtherMachine(view, options = {}) {
     const name = escapeHtml(view.machine.name);
     if (!view.connected || !view.readings) {
@@ -58,6 +59,6 @@ export function renderOtherMachine(view, options = {}) {
     }
     return `<section class="other-machine" data-testid="other-machine">
     <h2 class="machine-name">${name}</h2>
-    ${renderPage(view.readings, { ...options, history: view.history, powerSetterCard: undefined, readOnly: true })}
+    ${renderPage(view.readings, { ...options, history: view.history, powerSetterCard: undefined, readOnly: true, temperatures: false })}
   </section>`;
 }

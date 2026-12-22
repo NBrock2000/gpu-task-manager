@@ -18,8 +18,7 @@ export type CardReading = {
   vram_used_bytes: number;
   vram_total_bytes: number;
   gpu_temperature_c: number;
-  /** null if the Card doesn't report it; older installs may leave it out. */
-  vram_temperature_c?: number | null;
+  vram_temperature_c: number;
   power_draw_watts: number;
   /** The live Power limit. */
   power_limit_watts: number;

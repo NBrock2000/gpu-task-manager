@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 
 HELPER = Path(__file__).resolve().parent.parent / "helper" / "set_power_limit.py"
+# Real files and command output from llm-server.
+LLM_SERVER = Path(__file__).resolve().parent / "fixtures" / "llm-server"
 
 
 def load_helper():
@@ -51,7 +53,7 @@ class FakeNvidiaSmi:
             return 0, "\n".join(lines) + "\n", ""
         if self.set_fails:
             return 4, "", "Insufficient Permissions"
-        return 0, "Power limit for GPU 00000000:00:07.0 was set to 250.00 W from 180.00 W.\n", ""
+        return 0, "Power limit for GPU 00000000:00:09.0 was set to 250.00 W from 180.00 W.\n", ""
 
     @property
     def changes(self):
@@ -175,26 +177,14 @@ def test_runs_nvidia_smi_by_absolute_path_with_a_fixed_environment(monkeypatch):
 
 # --- Boot power limit: the helper also edits gpu-power-limit.service -------------
 
-ORIGINAL_UNIT = """\
-[Unit]
-Description=Set NVIDIA persistence mode and power limit
-After=nvidia-persistenced.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/nvidia-smi -pm 1
-ExecStart=/usr/bin/nvidia-smi -pl 180
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-"""
+# The file as it was on llm-server before the helper first edited it (its .bak there).
+ORIGINAL_UNIT = (LLM_SERVER / "gpu-power-limit.service.bak").read_bytes().decode()
+# The same file on llm-server after the helper edited it.
+EDITED_UNIT = (LLM_SERVER / "gpu-power-limit.service").read_bytes().decode()
 
 
 def unit_with(*power_lines, original=ORIGINAL_UNIT):
-    return original.replace(
-        "ExecStart=/usr/bin/nvidia-smi -pl 180\n", "".join(f"{line}\n" for line in power_lines)
-    )
+    return original.replace("ExecStart=/usr/bin/nvidia-smi -pl 180\n", "".join(f"{line}\n" for line in power_lines))
 
 
 class FakeSystemctl:
@@ -224,6 +214,19 @@ def set_with_unit(argv, unit_path, smi=None, systemctl=None):
     systemctl = systemctl or FakeSystemctl()
     code = helper.main(argv, nvidia_smi=smi, unit_path=unit_path, systemctl=systemctl)
     return code, smi, systemctl
+
+
+def test_the_fake_range_answer_matches_llm_servers_real_one():
+    real = (LLM_SERVER / "nvidia-smi-power-limit-range.csv").read_bytes().decode()
+
+    assert FakeNvidiaSmi()(["--query-gpu=index,power.min_limit,power.max_limit"])[1] == real
+
+
+def test_the_edit_gives_the_same_file_the_helper_left_on_llm_server(unit, capsys):
+    assert set_with_unit(["0", "180"], unit)[0] == helper.OK
+
+    assert read_unit(unit) == EDITED_UNIT
+    assert read_unit(helper.backup_path(unit)) == ORIGINAL_UNIT
 
 
 def test_a_change_replaces_the_single_power_limit_line_with_one_line_per_card(unit, capsys):
@@ -259,8 +262,7 @@ def test_a_later_change_updates_only_that_cards_line(unit, capsys):
 
 
 def test_a_hand_edited_file_with_per_card_lines_keeps_the_other_cards_value(unit, capsys):
-    unit.write_text(unit_with("ExecStart=nvidia-smi -i 0 -pl 210.5", "ExecStart=nvidia-smi -i 1 -pl 275"),
-                    newline="\n")
+    unit.write_text(unit_with("ExecStart=nvidia-smi -i 0 -pl 210.5", "ExecStart=nvidia-smi -i 1 -pl 275"), newline="\n")
 
     assert set_with_unit(["0", "190"], unit)[0] == helper.OK
     assert read_unit(unit) == unit_with("ExecStart=nvidia-smi -i 0 -pl 190", "ExecStart=nvidia-smi -i 1 -pl 275")
@@ -309,7 +311,7 @@ def test_a_missing_boot_file_still_applies_the_live_change_and_says_why_boot_was
     "power_line",
     [
         "ExecStart=/bin/sh -c '/usr/bin/nvidia-smi -pl 180'",
-        "ExecStart=/bin/sh -c \"nvidia-smi -pm 1 && nvidia-smi -pl 180\"",
+        'ExecStart=/bin/sh -c "nvidia-smi -pm 1 && nvidia-smi -pl 180"',
         "ExecStart=/usr/bin/nvidia-smi --power-limit=180",
         "ExecStart=/usr/bin/nvidia-smi -pl 180 -i 0",
         "ExecStart=/usr/bin/nvidia-smi -i 00000000:00:07.0 -pl 180",
@@ -338,8 +340,9 @@ def test_a_file_with_no_power_limit_line_is_reported(unit, capsys):
 
 
 def test_commented_out_power_limit_lines_are_ignored(unit, capsys):
-    unit.write_text(unit_with("#ExecStart=/bin/sh -c 'nvidia-smi -pl 200'", "ExecStart=/usr/bin/nvidia-smi -pl 180"),
-                    newline="\n")
+    unit.write_text(
+        unit_with("#ExecStart=/bin/sh -c 'nvidia-smi -pl 200'", "ExecStart=/usr/bin/nvidia-smi -pl 180"), newline="\n"
+    )
 
     assert set_with_unit(["1", "250"], unit)[0] == helper.OK
     assert read_unit(unit) == unit_with(
@@ -390,20 +393,13 @@ def test_the_boot_file_path_cannot_come_from_the_command_line(unit, capsys):
     assert load_helper().UNIT_PATH == Path("/etc/systemd/system/gpu-power-limit.service")
 
 
-# The real file on llm-server: no Type= (so systemd treats it as Type=simple), -pm 1
-# as ExecStartPre=. systemd refuses to load a non-oneshot unit with two ExecStart=.
-SIMPLE_UNIT = """\
-[Unit]
-Description=Set NVIDIA persistence mode and power limit
-After=nvidia-persistenced.service
-
-[Service]
-ExecStartPre=/usr/bin/nvidia-smi -pm 1
-ExecStart=/usr/bin/nvidia-smi -pl 180
-
-[Install]
-WantedBy=multi-user.target
-"""
+# llm-server's file hand-edited to drop Type=oneshot (so systemd treats it as Type=simple),
+# with -pm 1 as ExecStartPre=. systemd refuses to load a non-oneshot unit with two ExecStart=.
+SIMPLE_UNIT = (
+    ORIGINAL_UNIT.replace("Type=oneshot\n", "")
+    .replace("RemainAfterExit=yes\n", "")
+    .replace("ExecStart=/usr/bin/nvidia-smi -pm 1", "ExecStartPre=/usr/bin/nvidia-smi -pm 1")
+)
 
 
 @pytest.mark.parametrize("service_type", ["", "Type=simple\n", "Type=exec\n"])
@@ -427,8 +423,7 @@ def test_a_oneshot_unit_with_execstartpre_gets_one_line_per_card(unit, capsys):
     unit.write_text(SIMPLE_UNIT.replace("[Service]\n", "[Service]\nType=oneshot\n"), newline="\n")
 
     assert set_with_unit(["1", "250"], unit)[0] == helper.OK
-    assert ("ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n"
-            in read_unit(unit))
+    assert "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n" in read_unit(unit)
 
 
 def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_limit(unit, monkeypatch, capsys):
@@ -443,8 +438,13 @@ def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_
             yield
 
     def change(card, watts):
-        helper.main([card, watts], nvidia_smi=FakeNvidiaSmi(), unit_path=unit, systemctl=FakeSystemctl(),
-                    boot_file_lock=boot_file_lock)
+        helper.main(
+            [card, watts],
+            nvidia_smi=FakeNvidiaSmi(),
+            unit_path=unit,
+            systemctl=FakeSystemctl(),
+            boot_file_lock=boot_file_lock,
+        )
 
     card_1 = threading.Thread(target=change, args=("1", "200"))
     real_replace = helper._replace_atomically

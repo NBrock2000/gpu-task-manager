@@ -1,1 +1,6 @@
 * text=auto eol=lf
+
+# Built from web/src by `npm run build` (style.css and index.html are hand-written).
+# No line diffs, collapsed on GitHub, and never auto- or hand-merged: a conflict keeps
+# our copy and is resolved by rebuilding from web/src. merge=binary is built into git.
+gpu_task_manager/static/*.js -diff merge=binary linguist-generated=true

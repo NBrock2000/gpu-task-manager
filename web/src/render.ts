@@ -23,15 +23,12 @@ export const escapeHtml = (text: string): string =>
 
 type TemperatureLevel = "ok" | "amber" | "red";
 
-// "none": the Card doesn't report this temperature.
-type GaugeLevel = TemperatureLevel | "none";
-
 const temperatureLevel = (celsius: number, threshold: Threshold): TemperatureLevel =>
   celsius >= threshold.red_c ? "red" : celsius >= threshold.amber_c ? "amber" : "ok";
 
 const LEVEL_COLORS: Record<TemperatureLevel, string> = { ok: "var(--ok)", amber: "var(--warn)", red: "var(--crit)" };
 
-function gauge(testId: string, percent: number, color: string, value: string, label: string, level?: GaugeLevel): string {
+function gauge(testId: string, percent: number, color: string, value: string, label: string, level?: TemperatureLevel): string {
   const radius = 40;
   const arc = Math.PI * radius;
   const filled = (clamp(percent, 0, 100) / 100) * arc;
@@ -111,11 +108,7 @@ function utilizationGraph(points: UtilizationPoint[], newest: number | undefined
 }
 
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
-// A Card that doesn't report a temperature gets an empty gauge saying so, never "0°C".
-function temperatureGauge(testId: string, celsius: number | null | undefined, threshold: Threshold, label: string): string {
-  if (celsius === null || celsius === undefined) {
-    return gauge(testId, 0, "var(--track)", "—", `${label} (not reported)`, "none");
-  }
+function temperatureGauge(testId: string, celsius: number, threshold: Threshold, label: string): string {
   const level = temperatureLevel(celsius, threshold);
   return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
 }
@@ -200,6 +193,7 @@ function cardColumn(
   history: History,
   powerSetterCard: number | undefined,
   readOnly: boolean,
+  temperatures: boolean,
 ): string {
   const color = cardColor(card.index);
   const powerLimit = Math.round(card.power_limit_watts);
@@ -209,8 +203,8 @@ function cardColumn(
     <div class="gauges">
       ${gauge("gauge-utilization", card.utilization_percent, color, `${card.utilization_percent}%`, "Utilization")}
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
-      ${temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp")}
-      ${temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp")}
+      ${temperatures ? temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp") : ""}
+      ${temperatures ? temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp") : ""}
     </div>
     <div class="card-rows">
       <div data-testid="card-power">
@@ -248,14 +242,16 @@ export type RenderOptions = {
   powerSetterCard?: number;
   // Show no Power limit setter even if the readings don't say read-only (other Machines).
   readOnly?: boolean;
+  // Show the GPU and VRAM temperature gauges (default: yes; other Machines show only utilization and VRAM).
+  temperatures?: boolean;
 };
 
 export function renderPage(
   readings: Readings,
-  { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false }: RenderOptions = {},
+  { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false, temperatures = true }: RenderOptions = {},
 ): string {
   return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
-    .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true))
+    .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true, temperatures))
     .join("")}</div>`;
 }

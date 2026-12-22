@@ -8,7 +8,11 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.17.8",
+    "shellcheck-py>=0.12.0.1",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -19,3 +23,10 @@ packages = ["gpu_task_manager"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]

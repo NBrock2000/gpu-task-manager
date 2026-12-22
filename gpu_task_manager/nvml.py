@@ -66,8 +66,9 @@ class NvmlReadingsSource:
     def close(self) -> None:
         self._nvml.nvmlShutdown()
 
-    def _read_card(self, index: int, handle: Any, users: dict[int, str],
-                   boot_power_limit_watts: float | None) -> CardReading:
+    def _read_card(
+        self, index: int, handle: Any, users: dict[int, str], boot_power_limit_watts: float | None
+    ) -> CardReading:
         nvml = self._nvml
         memory = self._memory_info(handle)
         power_min_mw, power_max_mw = nvml.nvmlDeviceGetPowerManagementLimitConstraints(handle)
@@ -92,12 +93,12 @@ class NvmlReadingsSource:
             processes=self._read_processes(handle, users),
         )
 
-    def _vram_temperature(self, handle: Any) -> int | None:
-        """HBM temperature (nvidia-smi's "Memory Current Temp"); None if the Card doesn't report it."""
+    def _vram_temperature(self, handle: Any) -> int:
+        """HBM temperature (nvidia-smi's "Memory Current Temp"); 0 if the Card doesn't report it."""
         nvml = self._nvml
         (field,) = nvml.nvmlDeviceGetFieldValues(handle, [nvml.NVML_FI_DEV_MEMORY_TEMP])
         if field.nvmlReturn != nvml.NVML_SUCCESS:
-            return None
+            return 0
         return int(getattr(field.value, _VALUE_MEMBERS.get(field.valueType, "uiVal")))
 
     def _thermal_throttle(self, handle: Any) -> bool:
@@ -105,8 +106,10 @@ class NvmlReadingsSource:
         ambiguous HwSlowdown (thermal or external power brake) do not."""
         nvml = self._nvml
         # nvidia-ml-py renamed "throttle reasons" to "clocks event reasons".
-        get_reasons = (getattr(nvml, "nvmlDeviceGetCurrentClocksEventReasons", None)
-                       or nvml.nvmlDeviceGetCurrentClocksThrottleReasons)
+        get_reasons = (
+            getattr(nvml, "nvmlDeviceGetCurrentClocksEventReasons", None)
+            or nvml.nvmlDeviceGetCurrentClocksThrottleReasons
+        )
         thermal = nvml.nvmlClocksEventReasonSwThermalSlowdown | nvml.nvmlClocksEventReasonHwThermalSlowdown
         return bool(get_reasons(handle) & thermal)
 
@@ -136,9 +139,7 @@ class NvmlReadingsSource:
         if not vram_by_pid:
             return ()
         compute = self._compute_percents(handle)
-        return tuple(
-            self._describe(pid, vram, compute.get(pid), users) for pid, vram in vram_by_pid.items()
-        )
+        return tuple(self._describe(pid, vram, compute.get(pid), users) for pid, vram in vram_by_pid.items())
 
     def _compute_percents(self, handle: Any) -> dict[int, int]:
         """Each process's newest SM utilization sample from the last second."""
@@ -163,12 +164,14 @@ class NvmlReadingsSource:
             uid = _uid_from_status((folder / "status").read_text(encoding="utf-8", errors="replace"))
         except OSError:
             # The process ended between NVML's answer and this read, or /proc hides it.
-            return GpuProcessReading(pid=pid, name=UNKNOWN, command_line="", user=UNKNOWN,
-                                     vram_used_bytes=vram, compute_percent=compute)
+            return GpuProcessReading(
+                pid=pid, name=UNKNOWN, command_line="", user=UNKNOWN, vram_used_bytes=vram, compute_percent=compute
+            )
         command_line = raw.rstrip(b"\0").replace(b"\0", b" ").decode("utf-8", errors="replace") or name
         user = users.get(uid, str(uid)) if uid is not None else UNKNOWN
-        return GpuProcessReading(pid=pid, name=name, command_line=command_line, user=user,
-                                 vram_used_bytes=vram, compute_percent=compute)
+        return GpuProcessReading(
+            pid=pid, name=name, command_line=command_line, user=user, vram_used_bytes=vram, compute_percent=compute
+        )
 
 
 def _text(value: str | bytes) -> str:

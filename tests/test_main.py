@@ -113,7 +113,8 @@ def post_power_limit(server, card, watts, password):
     request = urllib.request.Request(
         f"http://127.0.0.1:{server.server_address[1]}/api/power-limit",
         data=json.dumps({"card": card, "watts": watts, "password": password}).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
+        headers={"Content-Type": "application/json"},
+        method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -211,8 +212,11 @@ def test_read_only_real_cards_start_without_a_power_password_file_or_the_helper(
     monkeypatch.setattr(main_module, "SudoHelperPowerLimitSetter", no_helper)
     monkeypatch.setattr(main_module, "read_power_password_hash", no_password_file)
     config = local_config(tmp_path, 'source = "nvml"\n')
-    server = serving(build_server(["--config", config, "--read-only"],
-                                  nvml=FakeNvml([FakeCard(name="Fake RTX")]).module(), proc_root=PROC))
+    server = serving(
+        build_server(
+            ["--config", config, "--read-only"], nvml=FakeNvml([FakeCard(name="Fake RTX")]).module(), proc_root=PROC
+        )
+    )
     try:
         status, body = post_power_limit(server, 0, 200, "anything")
         assert status == 403
@@ -226,13 +230,20 @@ def test_read_only_real_cards_start_without_a_power_password_file_or_the_helper(
 
 
 def test_other_machines_and_allowed_origins_from_the_config_file_reach_the_server(tmp_path):
-    server = build_server(["--config", local_config(
-        tmp_path, 'allowed_origins = ["http://llm-server:7070"]\n[other_machines]\nPod = "http://gpu-bridge-pod:7070"\n'
-    )])
+    server = build_server(
+        [
+            "--config",
+            local_config(
+                tmp_path,
+                'allowed_origins = ["http://llm-server:7070"]\n[other_machines]\nPod = "http://gpu-bridge-pod:7070"\n',
+            ),
+        ]
+    )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/readings",
-                                         headers={"Origin": "http://llm-server:7070"})
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_address[1]}/api/readings", headers={"Origin": "http://llm-server:7070"}
+        )
         with urllib.request.urlopen(request, timeout=5) as response:
             allow_origin = response.headers["Access-Control-Allow-Origin"]
             readings = json.loads(response.read())

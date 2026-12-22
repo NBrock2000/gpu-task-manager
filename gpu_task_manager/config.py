@@ -83,7 +83,9 @@ def _web_address(value: object) -> str | None:
 
 def _other_machines(path: Path, table: object) -> tuple[OtherMachine, ...]:
     if not isinstance(table, dict):
-        raise ValueError(f'{path}: other_machines must be a table of names and addresses, such as Pod = "http://pod:7070"')
+        raise ValueError(
+            f'{path}: other_machines must be a table of names and addresses, such as Pod = "http://pod:7070"'
+        )
     machines = []
     for name, value in table.items():
         address = _web_address(value)
@@ -96,8 +98,9 @@ def _other_machines(path: Path, table: object) -> tuple[OtherMachine, ...]:
 def _allowed_origins(path: Path, value: object) -> tuple[str, ...]:
     origins = [_web_address(item) for item in value] if isinstance(value, list) else [None]
     if None in origins:
-        raise ValueError(f'{path}: allowed_origins must be a list of addresses such as ["http://llm-server:7070"], '
-                         f"not {value!r}")
+        raise ValueError(
+            f'{path}: allowed_origins must be a list of addresses such as ["http://llm-server:7070"], not {value!r}'
+        )
     return tuple(origin for origin in origins if origin is not None)
 
 

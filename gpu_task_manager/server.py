@@ -80,6 +80,10 @@ def _check_in_range(readings: Readings, card_index: int, watts: int) -> None:
 class _SamplingServer(ThreadingHTTPServer):
     """A server that also stops its sampler thread when closed."""
 
+    # The stdlib default backlog is 5; on Linux a burst of more connections than that
+    # (several tabs, or many power-password attempts at once) gets some of them reset.
+    request_queue_size = 64
+
     stop_sampling: Callable[[], None] = staticmethod(lambda: None)
 
     def server_close(self) -> None:
@@ -151,8 +155,9 @@ def make_server(
                 try:
                     since_time = None if since is None else float(since)
                 except ValueError:
-                    self._send(HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number",
-                               cors=True)
+                    self._send(
+                        HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number", cors=True
+                    )
                     return
                 self._send_json(history.to_json(since=since_time), cors=True)
                 return
@@ -187,8 +192,7 @@ def make_server(
             except _Refusal as refusal:
                 # A right password still unlocks the browser even if the change itself is refused.
                 unlocked = unlocks.is_unlocked(self.new_unlock_token or token)
-                self._send_json({"error": str(refusal), "unlocked": unlocked},
-                                status=refusal.status)
+                self._send_json({"error": str(refusal), "unlocked": unlocked}, status=refusal.status)
 
         def _read_body(self) -> bytes | None:
             """The request body, or None if it is missing or longer than ``MAX_BODY_BYTES``."""
@@ -230,14 +234,19 @@ def make_server(
                     boot_problem = power_limit_setter.set_power_limit(card, watts)
             except PowerLimitError as error:
                 raise _Refusal(HTTPStatus.BAD_GATEWAY, str(error)) from None
-            return {"card": card, "power_limit_watts": watts, "unlocked": True,
-                    "seconds_left": unlocks.seconds_left(token),
-                    "boot_power_limit_saved": boot_problem is None,
-                    "boot_power_limit_problem": boot_problem}
+            return {
+                "card": card,
+                "power_limit_watts": watts,
+                "unlocked": True,
+                "seconds_left": unlocks.seconds_left(token),
+                "boot_power_limit_saved": boot_problem is None,
+                "boot_power_limit_problem": boot_problem,
+            }
 
         def _refuse_read_only(self) -> None:
-            self._send_json({"error": READ_ONLY_REFUSAL, "read_only": True, "unlocked": False},
-                            status=HTTPStatus.FORBIDDEN)
+            self._send_json(
+                {"error": READ_ONLY_REFUSAL, "read_only": True, "unlocked": False}, status=HTTPStatus.FORBIDDEN
+            )
 
         def _refuse_other_sites(self) -> None:
             # Another site's form can't send JSON without asking first (a CORS preflight,
@@ -265,8 +274,9 @@ def make_server(
             body = json.dumps(value).encode("utf-8")
             self._send(status, "application/json", body, cache=False, cors=cors)
 
-        def _send(self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True, *,
-                  cors: bool = False) -> None:
+        def _send(
+            self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True, *, cors: bool = False
+        ) -> None:
             """``cors`` only for the readings and history answers, the only ones other pages may read."""
             self.send_response(status)
             self.send_header("Content-Type", content_type)

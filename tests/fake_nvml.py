@@ -81,9 +81,7 @@ class FakeNvml:
             nvmlDeviceGetCount=lambda: self._check() or len(self.cards),
             nvmlDeviceGetHandleByIndex=self._handle,
             nvmlDeviceGetName=lambda h: self._card(h).name,
-            nvmlDeviceGetUtilizationRates=lambda h: SimpleNamespace(
-                gpu=self._card(h).utilization_gpu, memory=0
-            ),
+            nvmlDeviceGetUtilizationRates=lambda h: SimpleNamespace(gpu=self._card(h).utilization_gpu, memory=0),
             nvmlDeviceGetMemoryInfo=self._memory,
             NVML_TEMPERATURE_GPU=NVML_TEMPERATURE_GPU,
             NVML_CLOCK_SM=NVML_CLOCK_SM,
@@ -97,7 +95,8 @@ class FakeNvml:
             nvmlDeviceGetPowerUsage=lambda h: self._card(h).power_usage_mw,
             nvmlDeviceGetPowerManagementLimit=lambda h: self._card(h).power_limit_mw,
             nvmlDeviceGetPowerManagementLimitConstraints=lambda h: [
-                self._card(h).power_limit_min_mw, self._card(h).power_limit_max_mw
+                self._card(h).power_limit_min_mw,
+                self._card(h).power_limit_max_mw,
             ],
             nvmlDeviceGetClockInfo=self._clock,
             nvmlDeviceGetCurrentClocksEventReasons=lambda h: self._card(h).clocks_event_reasons,
@@ -177,10 +176,12 @@ class FakeNvml:
         values = []
         for field_id in field_ids:
             value = card.memory_temperature_c if field_id == NVML_FI_DEV_MEMORY_TEMP else None
-            values.append(SimpleNamespace(
-                fieldId=field_id,
-                nvmlReturn=NVML_ERROR_NOT_SUPPORTED if value is None else NVML_SUCCESS,
-                valueType=NVML_VALUE_TYPE_UNSIGNED_INT,
-                value=SimpleNamespace(dVal=0.0, uiVal=value or 0, ulVal=0, ullVal=0, sllVal=0, siVal=0, usVal=0),
-            ))
+            values.append(
+                SimpleNamespace(
+                    fieldId=field_id,
+                    nvmlReturn=NVML_ERROR_NOT_SUPPORTED if value is None else NVML_SUCCESS,
+                    valueType=NVML_VALUE_TYPE_UNSIGNED_INT,
+                    value=SimpleNamespace(dVal=0.0, uiVal=value or 0, ulVal=0, ullVal=0, sllVal=0, siVal=0, usVal=0),
+                )
+            )
         return values
