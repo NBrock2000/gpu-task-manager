@@ -80,7 +80,11 @@ function utilizationGraph(points, newest, windowSeconds, color) {
   </div>`;
 }
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
+// A Card that doesn't report a temperature gets an empty gauge saying so, never "0°C".
 function temperatureGauge(testId, celsius, threshold, label) {
+    if (celsius === null || celsius === undefined) {
+        return gauge(testId, 0, "var(--track)", "—", `${label} (not reported)`, "none");
+    }
     const level = temperatureLevel(celsius, threshold);
     return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
 }

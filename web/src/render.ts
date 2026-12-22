@@ -23,12 +23,15 @@ export const escapeHtml = (text: string): string =>
 
 type TemperatureLevel = "ok" | "amber" | "red";
 
+// "none": the Card doesn't report this temperature.
+type GaugeLevel = TemperatureLevel | "none";
+
 const temperatureLevel = (celsius: number, threshold: Threshold): TemperatureLevel =>
   celsius >= threshold.red_c ? "red" : celsius >= threshold.amber_c ? "amber" : "ok";
 
 const LEVEL_COLORS: Record<TemperatureLevel, string> = { ok: "var(--ok)", amber: "var(--warn)", red: "var(--crit)" };
 
-function gauge(testId: string, percent: number, color: string, value: string, label: string, level?: TemperatureLevel): string {
+function gauge(testId: string, percent: number, color: string, value: string, label: string, level?: GaugeLevel): string {
   const radius = 40;
   const arc = Math.PI * radius;
   const filled = (clamp(percent, 0, 100) / 100) * arc;
@@ -108,7 +111,11 @@ function utilizationGraph(points: UtilizationPoint[], newest: number | undefined
 }
 
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
-function temperatureGauge(testId: string, celsius: number, threshold: Threshold, label: string): string {
+// A Card that doesn't report a temperature gets an empty gauge saying so, never "0°C".
+function temperatureGauge(testId: string, celsius: number | null | undefined, threshold: Threshold, label: string): string {
+  if (celsius === null || celsius === undefined) {
+    return gauge(testId, 0, "var(--track)", "—", `${label} (not reported)`, "none");
+  }
   const level = temperatureLevel(celsius, threshold);
   return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
 }

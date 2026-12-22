@@ -23,7 +23,7 @@ The layout is "Per-card columns": Layout 3 in the prototype, on the `prototype/l
 
 **One column per Card**, side by side, stacking on a narrow screen:
 - Header: Card number and model name. A red **Thermal throttle** badge appears only while the Card reports it is slowing down because it is too hot. Slowing down because of the Power limit is expected and is not flagged.
-- Four gauges: Utilization %, VRAM used (of the Card's total, 32 GB on a V100), GPU temperature, VRAM temperature.
+- Four gauges: Utilization %, VRAM used (of the Card's total, 32 GB on a V100), GPU temperature, VRAM temperature. A Card that doesn't report its VRAM temperature (some GDDR Cards have no memory sensor) shows that gauge empty and marked "not reported", never as 0 °C.
 - A utilization graph covering recent history.
 - Power draw vs Power limit, SM and memory clocks.
 - A "Power limit" button (see Power limits below).

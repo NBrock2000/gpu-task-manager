@@ -135,30 +135,26 @@ def make_server(
     class Handler(BaseHTTPRequestHandler):
         # Set when this request entered the right password; sent as the unlock cookie.
         new_unlock_token: str | None = None
-        # Set for the readings and history answers, the only ones other pages may read.
-        _cors_for_readings = False
 
         def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
             url = urlsplit(self.path)
             path = url.path
-            self._cors_for_readings = False
             if path == "/api/readings":
                 payload = history.read().to_json()
                 payload["temperature_thresholds"] = temperature_thresholds.to_json()
                 payload["read_only"] = read_only
                 payload["other_machines"] = [machine.to_json() for machine in other_machines]
-                self._cors_for_readings = True
-                self._send_json(payload)
+                self._send_json(payload, cors=True)
                 return
             if path == "/api/history":
-                self._cors_for_readings = True
                 since = parse_qs(url.query).get("since", [None])[-1]
                 try:
                     since_time = None if since is None else float(since)
                 except ValueError:
-                    self._send(HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number")
+                    self._send(HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number",
+                               cors=True)
                     return
-                self._send_json(history.to_json(since=since_time))
+                self._send_json(history.to_json(since=since_time), cors=True)
                 return
             if path == "/api/power-unlock":
                 if read_only:
@@ -265,17 +261,19 @@ def make_server(
                 return None
             return morsel.value if morsel else None
 
-        def _send_json(self, value: object, status: HTTPStatus = HTTPStatus.OK) -> None:
+        def _send_json(self, value: object, status: HTTPStatus = HTTPStatus.OK, *, cors: bool = False) -> None:
             body = json.dumps(value).encode("utf-8")
-            self._send(status, "application/json", body, cache=False)
+            self._send(status, "application/json", body, cache=False, cors=cors)
 
-        def _send(self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True) -> None:
+        def _send(self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True, *,
+                  cors: bool = False) -> None:
+            """``cors`` only for the readings and history answers, the only ones other pages may read."""
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             if not cache:
                 self.send_header("Cache-Control", "no-store")
-            if self._cors_for_readings:
+            if cors:
                 # Simple GETs only: no preflight is ever answered, so POSTs stay same-page.
                 self.send_header("Vary", "Origin")
                 origin = self.headers.get("Origin")

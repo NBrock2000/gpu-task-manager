@@ -35,7 +35,8 @@ export function watchOtherMachine(
   machine: OtherMachine,
   { fetch, onChange, intervalMs, timeoutMs = OTHER_MACHINE_TIMEOUT_MS }: WatchOptions,
 ): () => void {
-  const base = machine.address.replace(/\/+$/, "");
+  // The server already strips any trailing slash from the address.
+  const base = machine.address;
   let history = EMPTY_HISTORY;
 
   const getJson = async <T>(path: string, signal: AbortSignal): Promise<T> => {

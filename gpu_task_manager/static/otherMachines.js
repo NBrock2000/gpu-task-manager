@@ -11,7 +11,8 @@ export function notConnected(machine) {
 }
 // Poll `machine` like the main one; `onChange` gets a fresh view after every attempt.
 export function watchOtherMachine(machine, { fetch, onChange, intervalMs, timeoutMs = OTHER_MACHINE_TIMEOUT_MS }) {
-    const base = machine.address.replace(/\/+$/, "");
+    // The server already strips any trailing slash from the address.
+    const base = machine.address;
     let history = EMPTY_HISTORY;
     const getJson = async (path, signal) => {
         const response = await fetch(`${base}/${path}`, { cache: "no-store", signal });

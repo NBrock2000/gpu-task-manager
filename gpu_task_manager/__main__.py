@@ -73,7 +73,7 @@ def start_up(
                              "Power limit is W, its Boot power limit is unchanged (repeatable)")
     parser.add_argument("--read-only", action="store_true", default=None,
                         help="read-only mode: no Power limit setter, no power password, no helper; "
-                             "overrides the config file")
+                             "turns read-only on even if the config file doesn't (it can't turn it off)")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)

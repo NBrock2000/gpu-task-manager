@@ -39,7 +39,8 @@ class CardReading:
     vram_used_bytes: int
     vram_total_bytes: int
     gpu_temperature_c: int
-    vram_temperature_c: int
+    vram_temperature_c: int | None
+    """None if the Card doesn't report it (some GDDR Cards have no memory sensor)."""
     power_draw_watts: float
     power_limit_watts: float
     """The live Power limit."""

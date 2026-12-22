@@ -130,6 +130,22 @@ test("each Card column also has GPU temperature and VRAM temperature gauges", ()
   assert.match(second, /data-testid="gauge-vram-temperature"[\s\S]*?74°C[\s\S]*?VRAM temp/);
 });
 
+test("a Card that doesn't report its VRAM temperature shows that gauge as not reported, not 0 °C", () => {
+  const html = section(renderPage(withCard({ vram_temperature_c: null })), "gauge-vram-temperature");
+  const gaugeHtml = html.slice(0, html.indexOf("</div>"));
+  assert.doesNotMatch(gaugeHtml, /°C/);
+  assert.match(gaugeHtml, /data-level="none"/);
+  assert.match(gaugeHtml, /not reported/);
+});
+
+test("an older install that leaves out the VRAM temperature still renders, with that gauge not reported", () => {
+  const { vram_temperature_c: _, ...card } = readings.cards[0];
+  const html = section(renderPage({ ...readings, cards: [card] }), "gauge-vram-temperature");
+  const gaugeHtml = html.slice(0, html.indexOf("</div>"));
+  assert.doesNotMatch(gaugeHtml, /°C/);
+  assert.match(gaugeHtml, /not reported/);
+});
+
 test("each Card column shows power draw against its Power limit, and SM and memory clocks", () => {
   const html = renderPage(readings);
   const second = html.slice(html.lastIndexOf('data-testid="card-column"'));
