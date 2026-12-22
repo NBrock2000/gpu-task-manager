@@ -80,7 +80,11 @@ function utilizationGraph(points, newest, windowSeconds, color) {
   </div>`;
 }
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
+// A Card that doesn't report a temperature gets an empty gauge saying so, never "0°C".
 function temperatureGauge(testId, celsius, threshold, label) {
+    if (celsius === null || celsius === undefined) {
+        return gauge(testId, 0, "var(--track)", "—", `${label} (not reported)`, "none");
+    }
     const level = temperatureLevel(celsius, threshold);
     return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
 }
@@ -141,7 +145,7 @@ function processTable(processes, sort) {
     return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
-function cardColumn(card, thresholds, sort, history, powerSetterCard) {
+function cardColumn(card, thresholds, sort, history, powerSetterCard, readOnly) {
     const color = cardColor(card.index);
     const powerLimit = Math.round(card.power_limit_watts);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
@@ -157,7 +161,7 @@ function cardColumn(card, thresholds, sort, history, powerSetterCard) {
       <div data-testid="card-power">
         <div class="row"><span class="muted">Power</span><span class="num">${Math.round(card.power_draw_watts)} / ${powerLimit} W</span></div>
         <div class="bar"><span style="width:${cssPct(clamp(pct(card.power_draw_watts, card.power_limit_watts), 0, 100))};background:${color}"></span></div>
-        <button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>${bootPowerLimitNote(card)}
+        ${readOnly ? "" : powerLimitControls(card, powerSetterCard)}
       </div>
       <div class="row" data-testid="card-clocks"><span class="muted">Clocks</span>
         <span>SM <span class="num">${card.sm_clock_mhz} MHz</span> · Memory <span class="num">${card.memory_clock_mhz} MHz</span></span></div>
@@ -166,6 +170,8 @@ function cardColumn(card, thresholds, sort, history, powerSetterCard) {
     <div class="card-processes">${processTable(card.processes, sort)}</div>
   </section>`;
 }
+// The Power limit button and the Boot power limit note; a read-only app shows neither.
+const powerLimitControls = (card, powerSetterCard) => `<button type="button" class="power-limit-button" data-power-limit-card="${card.index}" aria-haspopup="dialog" aria-expanded="${powerSetterCard === card.index}" title="Change Card ${card.index}'s Power limit (needs the power password)">Power limit</button>${bootPowerLimitNote(card)}`;
 // Shown while the live Power limit differs from the Boot power limit (for example after a
 // manual `nvidia-smi -pl`). Compared in whole watts, as shown.
 function bootPowerLimitNote(card) {
@@ -176,9 +182,9 @@ function bootPowerLimitNote(card) {
         return "";
     return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
-export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard } = {}) {
+export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false } = {}) {
     return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
-        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard))
+        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true))
         .join("")}</div>`;
 }

@@ -11,8 +11,26 @@ host = "0.0.0.0"
 #   "nvml"       the real Cards, through NVIDIA's NVML library (install.sh sets this)
 source = "simulated"
 
+# Read-only mode: the page shows no Power limit setter and Power limits can't be
+# changed. No power password, helper or gpu-power-limit.service is needed, so it
+# suits installs that can't change Power limits, such as a Docker container.
+# --read-only on the command line does the same.
+read_only = false
+
+# Page addresses (origins) allowed to read this install's readings and history from a
+# browser (CORS). Set this on an other Machine, such as the pod, so the page on
+# llm-server can show it. Nothing else is opened up to them.
+# allowed_origins = ["http://llm-server:7070"]
+
+# Other Machines the page also shows, by name and their install's address. The
+# browser fetches each one directly; one that can't be reached shows as
+# "not connected" until it answers.
+# [other_machines]
+# Pod = "http://gpu-bridge-pod:7070"
+
 # Temperature colors on the page, in °C. A temperature turns amber at amber_c
 # and red at red_c (both inclusive).
+
 [temperature.gpu]
 amber_c = 75
 red_c = 85

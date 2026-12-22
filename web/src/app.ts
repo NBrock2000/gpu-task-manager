@@ -1,12 +1,13 @@
-// Page entry point: poll the server and redraw. Logic lives in render.ts, history.ts,
-// poll.ts, powerSetter.ts and powerApi.ts.
+// Page entry point: poll the server (and any other Machines) and redraw. Logic lives in
+// render.ts, history.ts, poll.ts, otherMachines.ts, powerSetter.ts and powerApi.ts.
 
 import { EMPTY_HISTORY, latestTime, mergeHistory } from "./history.ts";
 import type { History } from "./history.ts";
+import { notConnected, renderOtherMachine, watchOtherMachine, type OtherMachineView } from "./otherMachines.ts";
 import { startPolling } from "./poll.ts";
 import { fetchPowerUnlocked, setPowerLimit } from "./powerApi.ts";
 import { openPowerSetter, powerSetterChanged, renderPowerSetter, type PowerSetterState } from "./powerSetter.ts";
-import type { Readings } from "./readings.ts";
+import type { OtherMachine, Readings } from "./readings.ts";
 import { DEFAULT_PROCESS_SORT, nextSort, renderPage, type ProcessSort, type ProcessSortKey } from "./render.ts";
 
 const root = document.getElementById("readings")!;
@@ -22,9 +23,29 @@ let latest: Readings | undefined;
 // samples newer than the last one it has.
 let history: History = EMPTY_HISTORY;
 let setter: PowerSetterState | undefined;
+// One view per other Machine named by the server, in its order; undefined until it names them.
+let otherMachines: OtherMachineView[] | undefined;
 
 function draw(): void {
-  if (latest) root.innerHTML = renderPage(latest, { sort: processSort, history, powerSetterCard: setter?.card });
+  if (!latest) return;
+  const others = (otherMachines ?? []).map((view) => renderOtherMachine(view, { sort: processSort })).join("");
+  root.innerHTML = renderPage(latest, { sort: processSort, history, powerSetterCard: setter?.card }) + others;
+}
+
+// Start watching the other Machines the server names, once; a config change needs a restart anyway.
+function watchOtherMachines(machines: OtherMachine[]): void {
+  if (otherMachines) return;
+  const views = machines.map(notConnected);
+  otherMachines = views;
+  machines.forEach((machine, i) =>
+    watchOtherMachine(machine, {
+      fetch,
+      onChange: (view) => {
+        views[i] = view;
+        draw();
+      },
+    }),
+  );
 }
 
 // Redraw the setter from its state. Only on open, apply and answer; never on a reading.
@@ -143,6 +164,7 @@ startPolling({
   onReadings: ({ readings, update }) => {
     latest = readings;
     history = mergeHistory(history, update);
+    watchOtherMachines(readings.other_machines ?? []);
     draw();
     status.hidden = true;
   },

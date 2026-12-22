@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .config import TemperatureThresholds
+from .config import OtherMachine, TemperatureThresholds
 from .history import SAMPLE_INTERVAL_SECONDS, History, start_sampling
 from .power import UNLOCK_SECONDS, PowerLimitError, PowerLimitSetter, PowerUnlocks, power_limit_range_problem
 from .power_password import PowerPasswordChecks, TooManyWrongPasswords
@@ -36,6 +36,7 @@ _CONTENT_TYPES = {
 }
 
 UNLOCK_COOKIE = "power_unlock"
+READ_ONLY_REFUSAL = "This GPU Task Manager is read-only: Power limits can't be changed here."
 MAX_BODY_BYTES = 4096
 
 
@@ -96,6 +97,9 @@ def make_server(
     sample_interval_seconds: float = SAMPLE_INTERVAL_SECONDS,
     power_limit_setter: PowerLimitSetter | None = None,
     power_password_hash: str | None = None,
+    read_only: bool = False,
+    other_machines: tuple[OtherMachine, ...] = (),
+    allowed_origins: tuple[str, ...] = (),
 ) -> ThreadingHTTPServer:
     """Build (but don't start serving) a server that samples ``source``.
 
@@ -110,11 +114,22 @@ def make_server(
     (timed by ``clock``). With no setter or no password nothing can be changed.
     Passwords are checked one at a time, and guessing pauses after a few wrong
     ones (see ``PowerPasswordChecks``).
+
+    With ``read_only`` the readings say so (the page then hides the Power limit
+    setter), and ``POST /api/power-limit`` and ``GET /api/power-unlock`` are refused
+    whatever setter or password was given.
+
+    The readings also name ``other_machines``, whose readings the page's browser
+    fetches straight from their own installs. A page served from one of
+    ``allowed_origins`` may read this install's readings and history from a browser
+    (CORS); nothing else is opened up to other pages.
     """
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
     unlocks = PowerUnlocks(clock=clock)
     power_limit_change = threading.Lock()
+    if read_only:
+        power_limit_setter = power_password_hash = None
     password_checks = None if power_password_hash is None else PowerPasswordChecks(power_password_hash, clock)
 
     class Handler(BaseHTTPRequestHandler):
@@ -127,18 +142,24 @@ def make_server(
             if path == "/api/readings":
                 payload = history.read().to_json()
                 payload["temperature_thresholds"] = temperature_thresholds.to_json()
-                self._send_json(payload)
+                payload["read_only"] = read_only
+                payload["other_machines"] = [machine.to_json() for machine in other_machines]
+                self._send_json(payload, cors=True)
                 return
             if path == "/api/history":
                 since = parse_qs(url.query).get("since", [None])[-1]
                 try:
                     since_time = None if since is None else float(since)
                 except ValueError:
-                    self._send(HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number")
+                    self._send(HTTPStatus.BAD_REQUEST, "text/plain; charset=utf-8", b"since must be a number",
+                               cors=True)
                     return
-                self._send_json(history.to_json(since=since_time))
+                self._send_json(history.to_json(since=since_time), cors=True)
                 return
             if path == "/api/power-unlock":
+                if read_only:
+                    self._refuse_read_only()
+                    return
                 token = self._unlock_token()
                 self._send_json({"unlocked": unlocks.is_unlocked(token), "seconds_left": unlocks.seconds_left(token)})
                 return
@@ -151,27 +172,40 @@ def make_server(
             self._send(HTTPStatus.OK, _CONTENT_TYPES[match.group(1)], file.read_bytes())
 
         def do_POST(self) -> None:  # noqa: N802 (stdlib naming)
+            # Read the body before any answer, even a refusal: closing the connection with
+            # it unread makes Windows reset it, and the browser then never sees the answer.
+            body = self._read_body()
             if urlsplit(self.path).path != "/api/power-limit":
                 self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not found")
                 return
+            if read_only:
+                self._refuse_read_only()
+                return
             token = self._unlock_token()
             try:
-                self._send_json(self._set_power_limit(token))
+                self._send_json(self._set_power_limit(token, body))
             except _Refusal as refusal:
                 # A right password still unlocks the browser even if the change itself is refused.
                 unlocked = unlocks.is_unlocked(self.new_unlock_token or token)
                 self._send_json({"error": str(refusal), "unlocked": unlocked},
                                 status=refusal.status)
 
-        def _set_power_limit(self, token: str | None) -> dict[str, object]:
-            self._refuse_other_sites()
+        def _read_body(self) -> bytes | None:
+            """The request body, or None if it is missing or longer than ``MAX_BODY_BYTES``."""
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
             if not 0 < length <= MAX_BODY_BYTES:
+                self.close_connection = True
+                return None
+            return self.rfile.read(length)
+
+        def _set_power_limit(self, token: str | None, body: bytes | None) -> dict[str, object]:
+            self._refuse_other_sites()
+            if body is None:
                 raise _Refusal(HTTPStatus.BAD_REQUEST, "Send a short JSON body.")
-            card, watts, password = _parse_power_limit_request(self.rfile.read(length))
+            card, watts, password = _parse_power_limit_request(body)
             if power_limit_setter is None or power_password_hash is None:
                 raise _Refusal(
                     HTTPStatus.SERVICE_UNAVAILABLE,
@@ -201,6 +235,10 @@ def make_server(
                     "boot_power_limit_saved": boot_problem is None,
                     "boot_power_limit_problem": boot_problem}
 
+        def _refuse_read_only(self) -> None:
+            self._send_json({"error": READ_ONLY_REFUSAL, "read_only": True, "unlocked": False},
+                            status=HTTPStatus.FORBIDDEN)
+
         def _refuse_other_sites(self) -> None:
             # Another site's form can't send JSON without asking first (a CORS preflight,
             # which this server never answers); browsers also say where a request came
@@ -223,16 +261,24 @@ def make_server(
                 return None
             return morsel.value if morsel else None
 
-        def _send_json(self, value: object, status: HTTPStatus = HTTPStatus.OK) -> None:
+        def _send_json(self, value: object, status: HTTPStatus = HTTPStatus.OK, *, cors: bool = False) -> None:
             body = json.dumps(value).encode("utf-8")
-            self._send(status, "application/json", body, cache=False)
+            self._send(status, "application/json", body, cache=False, cors=cors)
 
-        def _send(self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True) -> None:
+        def _send(self, status: HTTPStatus, content_type: str, body: bytes, cache: bool = True, *,
+                  cors: bool = False) -> None:
+            """``cors`` only for the readings and history answers, the only ones other pages may read."""
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             if not cache:
                 self.send_header("Cache-Control", "no-store")
+            if cors:
+                # Simple GETs only: no preflight is ever answered, so POSTs stay same-page.
+                self.send_header("Vary", "Origin")
+                origin = self.headers.get("Origin")
+                if origin in allowed_origins:
+                    self.send_header("Access-Control-Allow-Origin", origin)
             if self.new_unlock_token:
                 self.send_header(
                     "Set-Cookie",

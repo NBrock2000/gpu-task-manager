@@ -28,6 +28,33 @@ Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NV
 
 The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else. The config file also sets the temperature colors (amber and red thresholds for GPU and VRAM temperature); see `config.example.toml`.
 
+### Read-only mode
+
+For a Machine that can't or shouldn't change Power limits (for example a Docker container on a rented pod, which has no systemd or sudo), run without `install.sh`:
+
+```sh
+python -m gpu_task_manager --source nvml --read-only
+```
+
+or set `read_only = true` in the config file. The page then has no Power limit button and no "returns to X W after reboot" note, no power password or helper is needed, and `POST /api/power-limit` and `GET /api/power-unlock` answer 403 with a "read-only" message. Everything else works as usual.
+
+### Other Machines
+
+The page can also show other Machines, such as the RunPod pod (which runs its own install in read-only mode). Name each one with its install's address in the page's config file:
+
+```toml
+[other_machines]
+Pod = "http://gpu-bridge-pod:7070"
+```
+
+The browser fetches each other Machine's readings and history directly, so that install must allow the page's address in its own config file:
+
+```toml
+allowed_origins = ["http://llm-server:7070"]
+```
+
+An other Machine that can't be reached shows one dimmed "Pod: not connected" line and comes back by itself once it answers. Other Machines never show a Power limit button.
+
 ### Try the Power limit setter
 
 With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card (both its live Power limit and its Boot power limit, as on the Machine).

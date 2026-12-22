@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from gpu_task_manager.config import TemperatureThresholds, Threshold
+from gpu_task_manager.config import OtherMachine, TemperatureThresholds, Threshold
 from gpu_task_manager.readings import CardReading, GpuProcessReading, Readings, SystemMemoryReading
 from gpu_task_manager.server import make_server
 from gpu_task_manager.simulated import SimulatedReadingsSource
@@ -116,6 +116,8 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
             "gpu": {"amber_c": 75, "red_c": 85},
             "vram": {"amber_c": 85, "red_c": 95},
         },
+        "read_only": False,
+        "other_machines": [],
     }
 
 
@@ -128,6 +130,51 @@ def test_readings_endpoint_carries_the_temperature_thresholds_it_was_given(serve
         "gpu": {"amber_c": 70, "red_c": 80},
         "vram": {"amber_c": 90, "red_c": 100},
     }
+
+
+def test_readings_endpoint_tells_the_page_when_the_app_is_read_only(serve):
+    server_url = serve(FixedReadingsSource(FIXED), read_only=True)
+    assert json.loads(get(server_url + "/api/readings")[2])["read_only"] is True
+
+
+def test_readings_endpoint_names_the_other_machines_the_page_should_show(serve):
+    pod = OtherMachine(name="Pod", address="http://gpu-bridge-pod:7070")
+    server_url = serve(FixedReadingsSource(FIXED), other_machines=(pod,))
+    body = json.loads(get(server_url + "/api/readings")[2])
+    assert body["other_machines"] == [{"name": "Pod", "address": "http://gpu-bridge-pod:7070"}]
+
+
+def get_from(url, origin):
+    request = urllib.request.Request(url, headers={"Origin": origin})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.headers
+
+
+@pytest.mark.parametrize("path", ["/api/readings", "/api/history"])
+def test_an_allowed_page_address_may_read_readings_and_history_from_a_browser(serve, path):
+    server_url = serve(FixedReadingsSource(FIXED), allowed_origins=("http://llm-server:7070",))
+    headers = get_from(server_url + path, "http://llm-server:7070")
+    assert headers["Access-Control-Allow-Origin"] == "http://llm-server:7070"
+    assert "Origin" in headers["Vary"]
+
+
+@pytest.mark.parametrize("path", ["/api/readings", "/api/history"])
+def test_any_other_page_address_gets_no_cors_headers(serve, path):
+    server_url = serve(FixedReadingsSource(FIXED), allowed_origins=("http://llm-server:7070",))
+    headers = get_from(server_url + path, "http://evil.example")
+    assert headers["Access-Control-Allow-Origin"] is None
+    assert "Origin" in headers["Vary"]
+
+
+def test_without_allowed_origins_no_page_address_gets_cors_headers(serve):
+    server_url = serve(FixedReadingsSource(FIXED))
+    assert get_from(server_url + "/api/readings", "http://llm-server:7070")["Access-Control-Allow-Origin"] is None
+
+
+def test_allowed_origins_do_not_open_up_the_page_or_power_unlock(serve):
+    server_url = serve(FixedReadingsSource(FIXED), allowed_origins=("http://llm-server:7070",))
+    assert get_from(server_url + "/", "http://llm-server:7070")["Access-Control-Allow-Origin"] is None
+    assert get_from(server_url + "/api/power-unlock", "http://llm-server:7070")["Access-Control-Allow-Origin"] is None
 
 
 class CountingSource:
