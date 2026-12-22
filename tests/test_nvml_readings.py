@@ -22,11 +22,13 @@ NOW = 1_800_000_000.0  # seconds, the fake clock
 NOW_US = int(NOW * 1_000_000)
 
 
-def make_source(*cards: FakeCard, boot_unit_path: Path = FIXTURES / "no-such.service"
-                ) -> tuple[NvmlReadingsSource, FakeNvml]:
+def make_source(
+    *cards: FakeCard, boot_unit_path: Path = FIXTURES / "no-such.service"
+) -> tuple[NvmlReadingsSource, FakeNvml]:
     fake = FakeNvml(list(cards))
-    source = NvmlReadingsSource(nvml=fake.module(), proc_root=PROC, passwd_path=PASSWD, clock=lambda: NOW,
-                                boot_unit_path=boot_unit_path)
+    source = NvmlReadingsSource(
+        nvml=fake.module(), proc_root=PROC, passwd_path=PASSWD, clock=lambda: NOW, boot_unit_path=boot_unit_path
+    )
     return source, fake
 
 
@@ -38,8 +40,9 @@ def test_reports_every_card_nvml_sees_with_its_readings():
 
     readings = source.read()
 
-    assert [(c.index, c.name, c.utilization_percent, c.vram_used_bytes, c.vram_total_bytes)
-            for c in readings.cards] == [
+    assert [
+        (c.index, c.name, c.utilization_percent, c.vram_used_bytes, c.vram_total_bytes) for c in readings.cards
+    ] == [
         (0, "Tesla V100-SXM2-32GB", 37, 5 * GIB, 32 * GIB),
         (1, "Tesla V100-SXM2-32GB", 0, 1 * GIB, 32 * GIB),
     ]
@@ -87,14 +90,22 @@ def test_nvml_source_satisfies_the_readings_source_interface():
 
 
 def test_lists_each_cards_gpu_processes_with_name_user_and_command_line_from_proc():
-    source, _ = make_source(FakeCard(
-        processes=[FakeProcess(pid=41822, used_gpu_memory=6 * GIB)],
-        samples=[(41822, 74, NOW_US - 200_000)],
-    ))
+    source, _ = make_source(
+        FakeCard(
+            processes=[FakeProcess(pid=41822, used_gpu_memory=6 * GIB)],
+            samples=[(41822, 74, NOW_US - 200_000)],
+        )
+    )
 
     assert source.read().cards[0].processes == (
-        GpuProcessReading(pid=41822, name="python3", command_line="python3 train.py --model llama-3-8b",
-                          user="nathan", vram_used_bytes=6 * GIB, compute_percent=74),
+        GpuProcessReading(
+            pid=41822,
+            name="python3",
+            command_line="python3 train.py --model llama-3-8b",
+            user="nathan",
+            vram_used_bytes=6 * GIB,
+            compute_percent=74,
+        ),
     )
 
 
@@ -110,29 +121,37 @@ def test_a_process_on_both_cards_appears_on_each_with_that_cards_vram():
 
 
 def test_compute_percent_is_unreported_without_a_sample_in_the_last_second():
-    source, _ = make_source(FakeCard(
-        processes=[FakeProcess(pid=41822), FakeProcess(pid=39110)],
-        samples=[(41822, 50, NOW_US - 3_000_000)],  # 3 s old
-    ))
+    source, _ = make_source(
+        FakeCard(
+            processes=[FakeProcess(pid=41822), FakeProcess(pid=39110)],
+            samples=[(41822, 50, NOW_US - 3_000_000)],  # 3 s old
+        )
+    )
 
     assert [p.compute_percent for p in source.read().cards[0].processes] == [None, None]
 
 
 def test_compute_percent_uses_the_newest_sample_for_each_process():
-    source, _ = make_source(FakeCard(
-        processes=[FakeProcess(pid=41822)],
-        samples=[(41822, 10, NOW_US - 900_000), (41822, 60, NOW_US - 100_000)],
-    ))
+    source, _ = make_source(
+        FakeCard(
+            processes=[FakeProcess(pid=41822)],
+            samples=[(41822, 10, NOW_US - 900_000), (41822, 60, NOW_US - 100_000)],
+        )
+    )
 
     assert source.read().cards[0].processes[0].compute_percent == 60
 
 
 def test_graphics_processes_are_listed_too_but_only_once():
-    source, _ = make_source(FakeCard(processes=[
-        FakeProcess(pid=41822, used_gpu_memory=GIB),
-        FakeProcess(pid=41822, used_gpu_memory=GIB, graphics=True),
-        FakeProcess(pid=39110, used_gpu_memory=GIB, graphics=True),
-    ]))
+    source, _ = make_source(
+        FakeCard(
+            processes=[
+                FakeProcess(pid=41822, used_gpu_memory=GIB),
+                FakeProcess(pid=41822, used_gpu_memory=GIB, graphics=True),
+                FakeProcess(pid=39110, used_gpu_memory=GIB, graphics=True),
+            ]
+        )
+    )
 
     assert [p.pid for p in source.read().cards[0].processes] == [41822, 39110]
 
@@ -151,12 +170,18 @@ def test_a_process_that_has_already_ended_is_still_listed_by_pid():
 
 
 def test_reports_temperatures_power_and_clocks_in_the_units_nvidia_smi_shows():
-    source, _ = make_source(FakeCard(
-        gpu_temperature_c=67, memory_temperature_c=71,
-        power_usage_mw=172_345, power_limit_mw=180_000,
-        power_limit_min_mw=150_000, power_limit_max_mw=300_000,
-        sm_clock_mhz=1290, memory_clock_mhz=877,
-    ))
+    source, _ = make_source(
+        FakeCard(
+            gpu_temperature_c=67,
+            memory_temperature_c=71,
+            power_usage_mw=172_345,
+            power_limit_mw=180_000,
+            power_limit_min_mw=150_000,
+            power_limit_max_mw=300_000,
+            sm_clock_mhz=1290,
+            memory_clock_mhz=877,
+        )
+    )
 
     card = source.read().cards[0]
     assert (card.gpu_temperature_c, card.vram_temperature_c) == (67, 71)
@@ -172,9 +197,9 @@ def test_thermal_throttle_is_flagged_for_software_or_hardware_thermal_slowdown()
 
 
 def test_slowing_down_for_the_power_limit_is_not_thermal_throttle():
-    source, _ = make_source(FakeCard(
-        clocks_event_reasons=nvmlClocksEventReasonSwPowerCap | nvmlClocksEventReasonHwSlowdown
-    ))
+    source, _ = make_source(
+        FakeCard(clocks_event_reasons=nvmlClocksEventReasonSwPowerCap | nvmlClocksEventReasonHwSlowdown)
+    )
 
     assert source.read().cards[0].thermal_throttle is False
 
@@ -187,10 +212,11 @@ def test_vram_temperature_is_zero_when_the_card_does_not_report_it():
 
 def test_each_card_reports_its_boot_power_limit_from_the_boot_file(tmp_path):
     unit = tmp_path / "gpu-power-limit.service"
-    unit.write_text("[Service]\nType=oneshot\nExecStart=/usr/bin/nvidia-smi -pm 1\n"
-                    "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n")
-    source, _ = make_source(FakeCard(power_limit_mw=200_000), FakeCard(power_limit_mw=250_000),
-                            boot_unit_path=unit)
+    unit.write_text(
+        "[Service]\nType=oneshot\nExecStart=/usr/bin/nvidia-smi -pm 1\n"
+        "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180\nExecStart=/usr/bin/nvidia-smi -i 1 -pl 250\n"
+    )
+    source, _ = make_source(FakeCard(power_limit_mw=200_000), FakeCard(power_limit_mw=250_000), boot_unit_path=unit)
 
     cards = source.read().cards
     assert [(c.power_limit_watts, c.boot_power_limit_watts) for c in cards] == [(200.0, 180.0), (250.0, 250.0)]

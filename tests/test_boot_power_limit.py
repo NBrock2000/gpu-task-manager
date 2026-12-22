@@ -37,15 +37,20 @@ def test_the_single_line_from_install_day_gives_every_card_the_same_boot_power_l
 
 
 def test_per_card_lines_give_each_card_its_own(tmp_path):
-    path = unit_file(tmp_path, "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 160",
-                     "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250")
+    path = unit_file(
+        tmp_path, "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 160", "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250"
+    )
 
     assert read_boot_power_limits(path, card_count=2) == (160.0, 250.0)
 
 
 def test_a_later_line_wins_like_it_does_at_boot(tmp_path):
-    path = unit_file(tmp_path, "ExecStart=nvidia-smi -i 1 -pl 250", "ExecStart=nvidia-smi -pl 200",
-                     "ExecStart=nvidia-smi -i 0 -pl 210.5")
+    path = unit_file(
+        tmp_path,
+        "ExecStart=nvidia-smi -i 1 -pl 250",
+        "ExecStart=nvidia-smi -pl 200",
+        "ExecStart=nvidia-smi -i 0 -pl 210.5",
+    )
 
     assert read_boot_power_limits(path, card_count=2) == (210.5, 200.0)
 
@@ -109,7 +114,8 @@ def test_a_unit_that_is_not_oneshot_with_one_power_limit_line_still_boots_with_i
 
 def test_a_unit_that_is_not_oneshot_with_two_execstart_lines_boots_with_no_known_limit(tmp_path):
     # systemd refuses to load such a unit, so no Power limit is applied at boot.
-    path = simple_unit_file(tmp_path, "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 160",
-                            "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250")
+    path = simple_unit_file(
+        tmp_path, "ExecStart=/usr/bin/nvidia-smi -i 0 -pl 160", "ExecStart=/usr/bin/nvidia-smi -i 1 -pl 250"
+    )
 
     assert read_boot_power_limits(path, card_count=2) == (None, None)

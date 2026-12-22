@@ -55,25 +55,38 @@ def build_server(
     return start_up(argv, nvml, proc_root).server
 
 
-def start_up(
-    argv: list[str] | None = None, nvml: Any | None = None, proc_root: Path | None = None
-) -> Startup:
+def start_up(argv: list[str] | None = None, nvml: Any | None = None, proc_root: Path | None = None) -> Startup:
     """``build_server``, also saying what the startup lines need to print."""
     parser = argparse.ArgumentParser(prog="gpu_task_manager", description=__doc__)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH,
-                        help="TOML config file (default: ./config.toml; optional)")
+    parser.add_argument(
+        "--config", type=Path, default=DEFAULT_CONFIG_PATH, help="TOML config file (default: ./config.toml; optional)"
+    )
     parser.add_argument("--port", type=int, help="port to listen on; overrides the config file")
-    parser.add_argument("--source", choices=SOURCES,
-                        help="where readings come from; overrides the config file")
-    parser.add_argument("--simulate-hot-card", type=int, action="append", default=[], metavar="N",
-                        help="make simulated Card N overheat and report Thermal throttle (repeatable)")
-    parser.add_argument("--simulate-manual-power-limit", type=_card_watts, action="append", default=[],
-                        metavar="N:W",
-                        help="pretend `nvidia-smi -i N -pl W` was run by hand: simulated Card N's live "
-                             "Power limit is W, its Boot power limit is unchanged (repeatable)")
-    parser.add_argument("--read-only", action="store_true", default=None,
-                        help="read-only mode: no Power limit setter, no power password, no helper; "
-                             "turns read-only on even if the config file doesn't (it can't turn it off)")
+    parser.add_argument("--source", choices=SOURCES, help="where readings come from; overrides the config file")
+    parser.add_argument(
+        "--simulate-hot-card",
+        type=int,
+        action="append",
+        default=[],
+        metavar="N",
+        help="make simulated Card N overheat and report Thermal throttle (repeatable)",
+    )
+    parser.add_argument(
+        "--simulate-manual-power-limit",
+        type=_card_watts,
+        action="append",
+        default=[],
+        metavar="N:W",
+        help="pretend `nvidia-smi -i N -pl W` was run by hand: simulated Card N's live "
+        "Power limit is W, its Boot power limit is unchanged (repeatable)",
+    )
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        default=None,
+        help="read-only mode: no Power limit setter, no power password, no helper; "
+        "turns read-only on even if the config file doesn't (it can't turn it off)",
+    )
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
@@ -93,8 +106,9 @@ def start_up(
             setter = SudoHelperPowerLimitSetter()
     else:
         try:
-            simulated = SimulatedReadingsSource(hot_cards=args.simulate_hot_card,
-                                                manual_power_limits=dict(args.simulate_manual_power_limit))
+            simulated = SimulatedReadingsSource(
+                hot_cards=args.simulate_hot_card, manual_power_limits=dict(args.simulate_manual_power_limit)
+            )
         except PowerLimitError as error:
             parser.error(f"--simulate-manual-power-limit: {error}")
         source = simulated
@@ -103,12 +117,20 @@ def start_up(
             if password_hash is None:
                 simulated_password = SIMULATED_POWER_PASSWORD
                 password_hash = hash_power_password(simulated_password)
-    server = make_server(source, host=config.host, port=port,
-                         temperature_thresholds=config.temperature_thresholds,
-                         power_limit_setter=setter, power_password_hash=password_hash, read_only=read_only,
-                         other_machines=config.other_machines, allowed_origins=config.allowed_origins)
-    return Startup(server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password,
-                   read_only=read_only)
+    server = make_server(
+        source,
+        host=config.host,
+        port=port,
+        temperature_thresholds=config.temperature_thresholds,
+        power_limit_setter=setter,
+        power_password_hash=password_hash,
+        read_only=read_only,
+        other_machines=config.other_machines,
+        allowed_origins=config.allowed_origins,
+    )
+    return Startup(
+        server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password, read_only=read_only
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -118,8 +140,7 @@ def main(argv: list[str] | None = None) -> None:
     cards = "real Cards via NVML" if startup.real_cards else "simulated Cards"
     if startup.read_only:
         cards += ", read-only"
-    print(f"GPU Task Manager on http://{'localhost' if host == '0.0.0.0' else host}:{port} ({cards})",
-          flush=True)
+    print(f"GPU Task Manager on http://{'localhost' if host == '0.0.0.0' else host}:{port} ({cards})", flush=True)
     if startup.simulated_power_password:
         print(f"Power password for the simulated Cards: {startup.simulated_power_password}", flush=True)
     try:

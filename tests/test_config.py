@@ -34,6 +34,7 @@ def test_an_unknown_readings_source_is_refused(tmp_path):
     with pytest.raises(ValueError, match="source"):
         load_config(path)
 
+
 def test_temperature_thresholds_default_to_the_spec(tmp_path):
     thresholds = load_config(tmp_path / "missing.toml").temperature_thresholds
     assert (thresholds.gpu.amber_c, thresholds.gpu.red_c) == (75, 85)
@@ -73,8 +74,9 @@ def test_there_are_no_other_machines_or_allowed_origins_by_default(tmp_path):
 
 def test_other_machines_are_named_with_their_address_in_the_config_file(tmp_path):
     path = tmp_path / "config.toml"
-    path.write_text('[other_machines]\nPod = "http://gpu-bridge-pod:7070"\nSpare = "http://spare:7070/"\n',
-                    encoding="utf-8")
+    path.write_text(
+        '[other_machines]\nPod = "http://gpu-bridge-pod:7070"\nSpare = "http://spare:7070/"\n', encoding="utf-8"
+    )
     machines = load_config(path).other_machines
     assert [(m.name, m.address) for m in machines] == [
         ("Pod", "http://gpu-bridge-pod:7070"),

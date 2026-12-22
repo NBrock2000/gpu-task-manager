@@ -78,7 +78,10 @@ def test_command_line_hashes_the_first_line_of_stdin():
     # install.sh pipes the typed password in, so it never appears in a process list.
     result = subprocess.run(
         [sys.executable, "-m", "gpu_task_manager.power_password"],
-        input="s3cret pass\n", capture_output=True, text=True, check=True,
+        input="s3cret pass\n",
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     assert check_power_password("s3cret pass", result.stdout.strip())

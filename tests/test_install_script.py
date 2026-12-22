@@ -34,7 +34,11 @@ def run_script(tmp_path, *args, env_extra=None):
     }
     result = subprocess.run(
         [BASH, SCRIPT.as_posix(), *args],
-        capture_output=True, text=True, env=env, timeout=30, check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout
@@ -44,8 +48,13 @@ def bash_function(name, env=None, stdin=None, check=True):
     """Source install.sh (which does not run main when sourced) and call one function."""
     result = subprocess.run(
         [BASH, "-c", f'source "{SCRIPT.as_posix()}" && {name}'],
-        capture_output=True, text=True, timeout=60, check=False, cwd=REPO,
-        env=None if env is None else {"PATH": os.environ["PATH"], **env}, input=stdin,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        cwd=REPO,
+        env=None if env is None else {"PATH": os.environ["PATH"], **env},
+        input=stdin,
     )
     if check:
         assert result.returncode == 0, result.stderr
@@ -160,8 +169,9 @@ NO_CHOWN = 'chown() { printf "chown %s\\n" "$*"; }; '
 def test_typed_power_password_is_stored_only_as_a_slow_hash_the_service_can_read(tmp_path):
     (tmp_path / "etc").mkdir()
 
-    out = bash_function(NO_CHOWN + "ensure_power_password", env=install_env(tmp_path),
-                        stdin="open sesame\nopen sesame\n")
+    out = bash_function(
+        NO_CHOWN + "ensure_power_password", env=install_env(tmp_path), stdin="open sesame\nopen sesame\n"
+    )
 
     stored = (tmp_path / "etc" / "power-password").read_text(encoding="utf-8")
     assert "open sesame" not in stored
@@ -172,8 +182,7 @@ def test_typed_power_password_is_stored_only_as_a_slow_hash_the_service_can_read
 def test_power_password_must_be_typed_the_same_twice(tmp_path):
     (tmp_path / "etc").mkdir()
 
-    bash_function(NO_CHOWN + "ensure_power_password", env=install_env(tmp_path),
-                  stdin="first\nsecond\nfinal\nfinal\n")
+    bash_function(NO_CHOWN + "ensure_power_password", env=install_env(tmp_path), stdin="first\nsecond\nfinal\nfinal\n")
 
     stored = (tmp_path / "etc" / "power-password").read_text(encoding="utf-8").strip()
     assert check_power_password("final", stored)

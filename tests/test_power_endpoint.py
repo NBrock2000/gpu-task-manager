@@ -81,8 +81,14 @@ def start():
         setter = setter or FakeSetter()
         clock = clock or Clock()
         server = make_server(
-            FixedReadingsSource(readings), host="127.0.0.1", port=0, clock=clock, sample_interval_seconds=3600,
-            power_limit_setter=setter, power_password_hash=password_hash, allowed_origins=allowed_origins,
+            FixedReadingsSource(readings),
+            host="127.0.0.1",
+            port=0,
+            clock=clock,
+            sample_interval_seconds=3600,
+            power_limit_setter=setter,
+            power_password_hash=password_hash,
+            allowed_origins=allowed_origins,
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
@@ -277,6 +283,7 @@ def test_without_a_power_password_nothing_can_be_changed(start):
 
 # Other sites a browser visits must not be able to change a Power limit.
 
+
 def test_a_form_post_from_another_site_is_refused(start):
     page, setter, _ = start()
 
@@ -412,8 +419,10 @@ def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_
     for tab in (first_tab, second_tab):
         assert tab.set_limit(0, 180, PASSWORD)[0] == 200
 
-    changes = [threading.Thread(target=first_tab.set_limit, args=(0, 250)),
-               threading.Thread(target=second_tab.set_limit, args=(1, 200))]
+    changes = [
+        threading.Thread(target=first_tab.set_limit, args=(0, 250)),
+        threading.Thread(target=second_tab.set_limit, args=(1, 200)),
+    ]
     for change in changes:
         change.start()
     for change in changes:
@@ -429,8 +438,14 @@ def start_read_only():
     def start(setter=None):
         setter = setter or FakeSetter()
         server = make_server(
-            FixedReadingsSource(FIXED), host="127.0.0.1", port=0, clock=Clock(), sample_interval_seconds=3600,
-            power_limit_setter=setter, power_password_hash=PASSWORD_HASH, read_only=True,
+            FixedReadingsSource(FIXED),
+            host="127.0.0.1",
+            port=0,
+            clock=Clock(),
+            sample_interval_seconds=3600,
+            power_limit_setter=setter,
+            power_password_hash=PASSWORD_HASH,
+            read_only=True,
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)

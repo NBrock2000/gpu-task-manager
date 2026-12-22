@@ -71,6 +71,8 @@ def test_a_busy_simulated_card_held_at_its_power_limit_is_not_thermal_throttling
     ]
     assert capped, "expected the simulation to reach the Power limit sometimes"
     assert not any(card.thermal_throttle for card in capped)
+
+
 def test_simulated_cards_have_example_gpu_processes_with_one_on_both_cards():
     readings = SimulatedReadingsSource(seed=1).read()
 
