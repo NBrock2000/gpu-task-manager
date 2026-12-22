@@ -80,11 +80,7 @@ function utilizationGraph(points, newest, windowSeconds, color) {
   </div>`;
 }
 // Temperature gauges run from 0 to 100 °C; the color carries the alert.
-// A Card that doesn't report a temperature gets an empty gauge saying so, never "0°C".
 function temperatureGauge(testId, celsius, threshold, label) {
-    if (celsius === null || celsius === undefined) {
-        return gauge(testId, 0, "var(--track)", "—", `${label} (not reported)`, "none");
-    }
     const level = temperatureLevel(celsius, threshold);
     return gauge(testId, celsius, LEVEL_COLORS[level], `${celsius}°C`, label, level);
 }
@@ -145,7 +141,7 @@ function processTable(processes, sort) {
     return `<div class="tablewrap"><table class="processes"><thead><tr>${head}</tr></thead>
     <tbody>${sortProcesses(processes, sort).map(processRow).join("")}</tbody></table></div>`;
 }
-function cardColumn(card, thresholds, sort, history, powerSetterCard, readOnly) {
+function cardColumn(card, thresholds, sort, history, powerSetterCard, readOnly, temperatures) {
     const color = cardColor(card.index);
     const powerLimit = Math.round(card.power_limit_watts);
     return `<section class="panel card-column" data-testid="card-column" style="--card:${color}">
@@ -154,8 +150,8 @@ function cardColumn(card, thresholds, sort, history, powerSetterCard, readOnly) 
     <div class="gauges">
       ${gauge("gauge-utilization", card.utilization_percent, color, `${card.utilization_percent}%`, "Utilization")}
       ${gauge("gauge-vram", pct(card.vram_used_bytes, card.vram_total_bytes), color, gb(card.vram_used_bytes), `VRAM GB of ${Math.round(card.vram_total_bytes / GIB)}`)}
-      ${temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp")}
-      ${temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp")}
+      ${temperatures ? temperatureGauge("gauge-gpu-temperature", card.gpu_temperature_c, thresholds.gpu, "GPU temp") : ""}
+      ${temperatures ? temperatureGauge("gauge-vram-temperature", card.vram_temperature_c, thresholds.vram, "VRAM temp") : ""}
     </div>
     <div class="card-rows">
       <div data-testid="card-power">
@@ -182,9 +178,9 @@ function bootPowerLimitNote(card) {
         return "";
     return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
-export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false } = {}) {
+export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false, temperatures = true } = {}) {
     return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
-        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true))
+        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true, temperatures))
         .join("")}</div>`;
 }

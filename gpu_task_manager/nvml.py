@@ -92,12 +92,12 @@ class NvmlReadingsSource:
             processes=self._read_processes(handle, users),
         )
 
-    def _vram_temperature(self, handle: Any) -> int | None:
-        """HBM temperature (nvidia-smi's "Memory Current Temp"); None if the Card doesn't report it."""
+    def _vram_temperature(self, handle: Any) -> int:
+        """HBM temperature (nvidia-smi's "Memory Current Temp"); 0 if the Card doesn't report it."""
         nvml = self._nvml
         (field,) = nvml.nvmlDeviceGetFieldValues(handle, [nvml.NVML_FI_DEV_MEMORY_TEMP])
         if field.nvmlReturn != nvml.NVML_SUCCESS:
-            return None
+            return 0
         return int(getattr(field.value, _VALUE_MEMBERS.get(field.valueType, "uiVal")))
 
     def _thermal_throttle(self, handle: Any) -> bool:

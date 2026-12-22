@@ -23,7 +23,7 @@ The layout is "Per-card columns": Layout 3 in the prototype, on the `prototype/l
 
 **One column per Card**, side by side, stacking on a narrow screen:
 - Header: Card number and model name. A red **Thermal throttle** badge appears only while the Card reports it is slowing down because it is too hot. Slowing down because of the Power limit is expected and is not flagged.
-- Four gauges: Utilization %, VRAM used (of the Card's total, 32 GB on a V100), GPU temperature, VRAM temperature. A Card that doesn't report its VRAM temperature (some GDDR Cards have no memory sensor) shows that gauge empty and marked "not reported", never as 0 °C.
+- Four gauges: Utilization %, VRAM used (of the Card's total, 32 GB on a V100), GPU temperature, VRAM temperature.
 - A utilization graph covering recent history.
 - Power draw vs Power limit, SM and memory clocks.
 - A "Power limit" button (see Power limits below).
@@ -64,7 +64,7 @@ An install can run in read-only mode (`read_only = true` in the config file, or 
 
 - The config file can name other Machines with their install's address, e.g. `[other_machines]` with `Pod = "http://gpu-bridge-pod:7070"`.
 - The **browser** fetches each other Machine's readings and history straight from that address, about once a second like the main one. The server the page came from never contacts them (llm-server isn't on the tailnet).
-- Each other Machine shows below the main one as its own section: its name, then its own top strip and Card columns.
+- Each other Machine shows below the main one as its own section: its name, then its own top strip and Card columns. Those Card columns show utilization and VRAM but no GPU or VRAM temperature gauges; the other Machine is there to show how busy its Cards are.
 - When it can't be reached (the pod isn't running, or doesn't answer within a few seconds), its section shrinks to one dimmed line such as "Pod: not connected", and comes back by itself once it answers. No error, no reload.
 - Other Machines never show a Power limit setter; Power limits are changed only on the page served by that Machine's own install.
 - The install being read must allow it: its `allowed_origins` setting lists the page addresses allowed to read its readings and history from a browser (CORS), e.g. `["http://llm-server:7070"]`. Nothing else (the page, Power limit changes) is opened to other addresses.

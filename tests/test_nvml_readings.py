@@ -179,12 +179,10 @@ def test_slowing_down_for_the_power_limit_is_not_thermal_throttle():
     assert source.read().cards[0].thermal_throttle is False
 
 
-def test_vram_temperature_is_none_when_the_card_does_not_report_it():
-    # Not 0: a Card without a memory sensor (likely the Pod's GDDR7 RTX PRO 6000)
-    # must not look like a real, cool reading.
+def test_vram_temperature_is_zero_when_the_card_does_not_report_it():
     source, _ = make_source(FakeCard(memory_temperature_c=None))
 
-    assert source.read().cards[0].vram_temperature_c is None
+    assert source.read().cards[0].vram_temperature_c == 0
 
 
 def test_each_card_reports_its_boot_power_limit_from_the_boot_file(tmp_path):
