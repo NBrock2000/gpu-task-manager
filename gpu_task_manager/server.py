@@ -80,6 +80,10 @@ def _check_in_range(readings: Readings, card_index: int, watts: int) -> None:
 class _SamplingServer(ThreadingHTTPServer):
     """A server that also stops its sampler thread when closed."""
 
+    # The stdlib default backlog is 5; on Linux a burst of more connections than that
+    # (several tabs, or many power-password attempts at once) gets some of them reset.
+    request_queue_size = 64
+
     stop_sampling: Callable[[], None] = staticmethod(lambda: None)
 
     def server_close(self) -> None:
