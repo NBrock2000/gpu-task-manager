@@ -49,6 +49,16 @@ def test_reports_every_card_nvml_sees_with_its_readings():
     assert readings.system_memory == read_system_memory(MEMINFO)
 
 
+def test_system_memory_reads_llm_servers_real_meminfo():
+    meminfo = FIXTURES / "llm-server" / "meminfo"
+    fields = {line.split(":")[0]: int(line.split()[1]) * 1024 for line in meminfo.read_text().splitlines()}
+
+    memory = read_system_memory(meminfo)
+
+    assert memory.total_bytes == fields["MemTotal"]
+    assert memory.used_bytes == fields["MemTotal"] - fields["MemAvailable"]
+
+
 def test_system_memory_used_is_total_minus_available_from_meminfo():
     memory = read_system_memory(MEMINFO)
 

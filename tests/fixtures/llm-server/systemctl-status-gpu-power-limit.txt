@@ -1,0 +1,15 @@
+● gpu-power-limit.service - Limit NVIDIA GPU power draw
+     Loaded: loaded (/etc/systemd/system/gpu-power-limit.service; enabled; preset: enabled)
+     Active: active (exited) since Mon 2026-12-21 11:42:47 UTC; 1 day 3h ago
+   Main PID: 1818 (code=exited, status=0/SUCCESS)
+        CPU: 104ms
+
+Dec 21 11:42:47 llm-server systemd[1]: Starting gpu-power-limit.service - Limit NVIDIA GPU power draw...
+Dec 21 11:42:47 llm-server nvidia-smi[1809]: Enabled persistence mode via daemon for GPU 00000000:00:08.0.
+Dec 21 11:42:47 llm-server nvidia-smi[1809]: Enabled persistence mode via daemon for GPU 00000000:00:09.0.
+Dec 21 11:42:47 llm-server nvidia-smi[1809]: All done.
+Dec 21 11:42:47 llm-server nvidia-smi[1814]: Power limit for GPU 00000000:00:08.0 was set to 180.00 W from 300.00 W.
+Dec 21 11:42:47 llm-server nvidia-smi[1814]: All done.
+Dec 21 11:42:47 llm-server nvidia-smi[1818]: Power limit for GPU 00000000:00:09.0 was set to 180.00 W from 300.00 W.
+Dec 21 11:42:47 llm-server nvidia-smi[1818]: All done.
+Dec 21 11:42:47 llm-server systemd[1]: Finished gpu-power-limit.service - Limit NVIDIA GPU power draw.

@@ -6,7 +6,7 @@ Terms in capitals (Card, VRAM, GPU Process, Power limit, Boot power limit, Therm
 
 ## Target machine
 
-- `llm-server`: an Ubuntu VM on TrueNAS with two Tesla V100-SXM2-32GB Cards passed straight through to it (PCI `00:07.0` and `00:08.0`).
+- `llm-server`: an Ubuntu VM on TrueNAS with two Tesla V100-SXM2-32GB Cards passed straight through to it (PCI `00:08.0` and `00:09.0`).
 - NVIDIA driver 580.196.07, CUDA 13.0, persistence mode on.
 - GPU workloads run directly on the VM, not in containers.
 - Each Card's Power limit is currently 180 W (the Card supports 150–300 W). It is set at boot by `/etc/systemd/system/gpu-power-limit.service`.

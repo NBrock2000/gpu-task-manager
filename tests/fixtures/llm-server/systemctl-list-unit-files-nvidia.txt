@@ -1,0 +1,7 @@
+nvidia-cdi-refresh.path                      enabled         enabled
+nvidia-cdi-refresh.service                   enabled         enabled
+nvidia-hibernate.service                     enabled         enabled
+nvidia-persistenced.service                  static          -
+nvidia-resume.service                        enabled         enabled
+nvidia-suspend-then-hibernate.service        disabled        enabled
+nvidia-suspend.service                       enabled         enabled

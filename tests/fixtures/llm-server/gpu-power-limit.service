@@ -1,0 +1,13 @@
+[Unit]
+Description=Limit NVIDIA GPU power draw
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nvidia-smi -pm 1
+ExecStart=/usr/bin/nvidia-smi -i 0 -pl 180
+ExecStart=/usr/bin/nvidia-smi -i 1 -pl 180
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
