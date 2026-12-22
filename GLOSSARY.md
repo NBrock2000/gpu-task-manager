@@ -1,6 +1,6 @@
 # Glossary
 
-**Card**: One physical graphics card visible to the machine (here, a Tesla V100). Everything the app shows about GPUs is either about one Card or a total across all Cards.
+**Card**: One physical graphics card visible to a Machine (a Tesla V100 on the Ubuntu VM, an RTX PRO 6000 on the RunPod pod). Everything the app shows about GPUs is either about one Card or a total across all Cards.
 
 **VRAM**: The memory on a Card. Shown per Card and as a total across Cards. Not the same as System memory.
 
@@ -14,4 +14,4 @@
 
 **Thermal throttle**: A Card slowing itself down because it is too hot. It is the only slowdown reason the app shows; slowing down because of the Power limit is expected and not flagged.
 
-**Machine**: The single computer (here, the Ubuntu VM) that the app runs on and monitors. One install watches exactly one Machine.
+**Machine**: A computer whose Cards the page shows. Each install reads only the Machine it runs on (here, the Ubuntu VM); the page can also show other Machines by fetching their install's readings directly from the browser (here, the rented RunPod pod).
