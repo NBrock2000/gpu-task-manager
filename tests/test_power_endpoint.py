@@ -256,7 +256,8 @@ def test_a_body_that_is_not_json_is_refused(start):
 
 
 def test_the_helpers_refusal_reaches_the_page(start):
-    page, _, _ = start(setter=FakeSetter(error="nvidia-smi could not set Card 0's Power limit: Insufficient Permissions"))
+    error = "nvidia-smi could not set Card 0's Power limit: Insufficient Permissions"
+    page, _, _ = start(setter=FakeSetter(error=error))
 
     status, _, body = page.set_limit(0, 200, PASSWORD)
 

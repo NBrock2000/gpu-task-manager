@@ -28,7 +28,9 @@ class PowerLimitError(Exception):
     """The Power limit was not changed; the message says why, in words for the page."""
 
 
-def power_limit_range_problem(card_index: int, watts: float, power_limit_range: tuple[float, float] | None) -> str | None:
+def power_limit_range_problem(
+    card_index: int, watts: float, power_limit_range: tuple[float, float] | None
+) -> str | None:
     """Why ``watts`` can't be Card ``card_index``'s Power limit, in words for the page, or None if it can.
 
     ``power_limit_range`` is the Card's own (min, max) in watts, or None if there is
