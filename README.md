@@ -80,11 +80,10 @@ Card 1 then sits above the default red thresholds (GPU about 86–92 °C, VRAM a
 ## Run the tests
 
 ```sh
-uv run pytest                 # server (Python)
-cd web && npm ci && npm test && npm run typecheck   # page (TypeScript)
+scripts/check.sh
 ```
 
-Run `npm ci` in `web/` once before `npm test` (and again after `package-lock.json` changes); the tests need TypeScript from it.
+It runs everything CI runs: the server tests (`uv run pytest`), the page tests and typecheck (`npm test` and `npm run typecheck` in `web/`), ruff and shellcheck. It runs `npm ci` in `web/` first if `web/node_modules` is missing; run `npm ci` there yourself after `package-lock.json` changes.
 
 ## Layout
 
