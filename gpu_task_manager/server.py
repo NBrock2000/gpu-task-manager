@@ -36,6 +36,7 @@ _CONTENT_TYPES = {
 }
 
 UNLOCK_COOKIE = "power_unlock"
+READ_ONLY_REFUSAL = "This GPU Task Manager is read-only: Power limits can't be changed here."
 MAX_BODY_BYTES = 4096
 
 
@@ -96,6 +97,7 @@ def make_server(
     sample_interval_seconds: float = SAMPLE_INTERVAL_SECONDS,
     power_limit_setter: PowerLimitSetter | None = None,
     power_password_hash: str | None = None,
+    read_only: bool = False,
 ) -> ThreadingHTTPServer:
     """Build (but don't start serving) a server that samples ``source``.
 
@@ -110,11 +112,17 @@ def make_server(
     (timed by ``clock``). With no setter or no password nothing can be changed.
     Passwords are checked one at a time, and guessing pauses after a few wrong
     ones (see ``PowerPasswordChecks``).
+
+    With ``read_only`` the readings say so (the page then hides the Power limit
+    setter), and ``POST /api/power-limit`` and ``GET /api/power-unlock`` are refused
+    whatever setter or password was given.
     """
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
     unlocks = PowerUnlocks(clock=clock)
     power_limit_change = threading.Lock()
+    if read_only:
+        power_limit_setter = power_password_hash = None
     password_checks = None if power_password_hash is None else PowerPasswordChecks(power_password_hash, clock)
 
     class Handler(BaseHTTPRequestHandler):
@@ -127,6 +135,7 @@ def make_server(
             if path == "/api/readings":
                 payload = history.read().to_json()
                 payload["temperature_thresholds"] = temperature_thresholds.to_json()
+                payload["read_only"] = read_only
                 self._send_json(payload)
                 return
             if path == "/api/history":
@@ -139,6 +148,9 @@ def make_server(
                 self._send_json(history.to_json(since=since_time))
                 return
             if path == "/api/power-unlock":
+                if read_only:
+                    self._refuse_read_only()
+                    return
                 token = self._unlock_token()
                 self._send_json({"unlocked": unlocks.is_unlocked(token), "seconds_left": unlocks.seconds_left(token)})
                 return
@@ -153,6 +165,9 @@ def make_server(
         def do_POST(self) -> None:  # noqa: N802 (stdlib naming)
             if urlsplit(self.path).path != "/api/power-limit":
                 self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not found")
+                return
+            if read_only:
+                self._refuse_read_only()
                 return
             token = self._unlock_token()
             try:
@@ -200,6 +215,10 @@ def make_server(
                     "seconds_left": unlocks.seconds_left(token),
                     "boot_power_limit_saved": boot_problem is None,
                     "boot_power_limit_problem": boot_problem}
+
+        def _refuse_read_only(self) -> None:
+            self._send_json({"error": READ_ONLY_REFUSAL, "read_only": True, "unlocked": False},
+                            status=HTTPStatus.FORBIDDEN)
 
         def _refuse_other_sites(self) -> None:
             # Another site's form can't send JSON without asking first (a CORS preflight,

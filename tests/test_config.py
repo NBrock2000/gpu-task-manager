@@ -46,3 +46,20 @@ def test_temperature_thresholds_can_be_changed_in_the_config_file(tmp_path):
     thresholds = load_config(path).temperature_thresholds
     assert (thresholds.gpu.amber_c, thresholds.gpu.red_c) == (70, 85)
     assert (thresholds.vram.amber_c, thresholds.vram.red_c) == (85, 100)
+
+
+def test_read_only_mode_is_off_by_default(tmp_path):
+    assert load_config(tmp_path / "missing.toml").read_only is False
+
+
+def test_read_only_mode_can_be_turned_on_in_the_config_file(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("read_only = true\n", encoding="utf-8")
+    assert load_config(path).read_only is True
+
+
+def test_read_only_must_be_true_or_false(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('read_only = "yes"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="read_only"):
+        load_config(path)

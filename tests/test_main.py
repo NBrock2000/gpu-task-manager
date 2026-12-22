@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fake_nvml import FakeCard, FakeNvml
 
-from gpu_task_manager.__main__ import SIMULATED_POWER_PASSWORD, build_server
+from gpu_task_manager.__main__ import SIMULATED_POWER_PASSWORD, build_server, start_up
 from gpu_task_manager.power_password import hash_power_password
 
 PROC = Path(__file__).parent / "fixtures" / "proc"
@@ -164,6 +164,62 @@ def test_real_cards_without_a_power_password_cannot_be_changed(tmp_path):
         status, body = post_power_limit(server, 0, 200, SIMULATED_POWER_PASSWORD)
         assert status == 503
         assert "install.sh" in body["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def get_json(server, path):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}{path}", timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_read_only_flag_refuses_power_limit_changes_on_simulated_cards(tmp_path):
+    startup = start_up(["--config", local_config(tmp_path), "--read-only"])
+    server = serving(startup.server)
+    try:
+        assert startup.simulated_power_password is None
+        status, body = post_power_limit(server, 1, 250, SIMULATED_POWER_PASSWORD)
+        assert status == 403
+        assert "read-only" in body["error"]
+        assert get_json(server, "/api/power-unlock")[0] == 403
+        status, readings = get_json(server, "/api/readings")
+        assert readings["read_only"] is True
+        assert [card["power_limit_watts"] for card in readings["cards"]] == [180, 180]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_read_only_setting_in_the_config_file_turns_read_only_mode_on(tmp_path):
+    server = build_server(["--config", local_config(tmp_path, "read_only = true\n")])
+    assert get_readings(server)["read_only"] is True
+
+
+def test_read_only_real_cards_start_without_a_power_password_file_or_the_helper(tmp_path, monkeypatch):
+    import gpu_task_manager.__main__ as main_module
+
+    def no_helper(*args, **kwargs):
+        raise AssertionError("read-only mode must never set up the helper")
+
+    def no_password_file(*args, **kwargs):
+        raise AssertionError("read-only mode must not read the power password file")
+
+    monkeypatch.setattr(main_module, "SudoHelperPowerLimitSetter", no_helper)
+    monkeypatch.setattr(main_module, "read_power_password_hash", no_password_file)
+    config = local_config(tmp_path, 'source = "nvml"\n')
+    server = serving(build_server(["--config", config, "--read-only"],
+                                  nvml=FakeNvml([FakeCard(name="Fake RTX")]).module(), proc_root=PROC))
+    try:
+        status, body = post_power_limit(server, 0, 200, "anything")
+        assert status == 403
+        assert "read-only" in body["error"]
+        status, readings = get_json(server, "/api/readings")
+        assert readings["read_only"] is True
+        assert [card["name"] for card in readings["cards"]] == ["Fake RTX"]
     finally:
         server.shutdown()
         server.server_close()

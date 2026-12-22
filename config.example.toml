@@ -11,6 +11,12 @@ host = "0.0.0.0"
 #   "nvml"       the real Cards, through NVIDIA's NVML library (install.sh sets this)
 source = "simulated"
 
+# Read-only mode: the page shows no Power limit setter and Power limits can't be
+# changed. No power password, helper or gpu-power-limit.service is needed, so it
+# suits installs that can't change Power limits, such as a Docker container.
+# --read-only on the command line does the same.
+read_only = false
+
 # Temperature colors on the page, in °C. A temperature turns amber at amber_c
 # and red at red_c (both inclusive).
 [temperature.gpu]

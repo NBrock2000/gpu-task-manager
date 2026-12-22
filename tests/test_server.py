@@ -116,6 +116,7 @@ def test_readings_endpoint_returns_the_sources_snapshot_as_json(serve):
             "gpu": {"amber_c": 75, "red_c": 85},
             "vram": {"amber_c": 85, "red_c": 95},
         },
+        "read_only": False,
     }
 
 
@@ -128,6 +129,11 @@ def test_readings_endpoint_carries_the_temperature_thresholds_it_was_given(serve
         "gpu": {"amber_c": 70, "red_c": 80},
         "vram": {"amber_c": 90, "red_c": 100},
     }
+
+
+def test_readings_endpoint_tells_the_page_when_the_app_is_read_only(serve):
+    server_url = serve(FixedReadingsSource(FIXED), read_only=True)
+    assert json.loads(get(server_url + "/api/readings")[2])["read_only"] is True
 
 
 class CountingSource:

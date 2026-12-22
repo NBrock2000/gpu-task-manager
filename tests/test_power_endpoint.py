@@ -408,3 +408,46 @@ def test_two_cards_changed_at_nearly_the_same_moment_both_keep_their_boot_power_
         change.join(timeout=5)
 
     assert setter.boot == {0: 250, 1: 200}
+
+
+@pytest.fixture
+def start_read_only():
+    servers = []
+
+    def start(setter=None):
+        setter = setter or FakeSetter()
+        server = make_server(
+            FixedReadingsSource(FIXED), host="127.0.0.1", port=0, clock=Clock(), sample_interval_seconds=3600,
+            power_limit_setter=setter, power_password_hash=PASSWORD_HASH, read_only=True,
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return Page(f"http://127.0.0.1:{server.server_address[1]}"), setter
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_read_only_app_refuses_to_set_a_power_limit_even_with_the_right_password(start_read_only):
+    page, setter = start_read_only()
+
+    status, headers, body = page.set_limit(0, 250, PASSWORD)
+
+    assert status == 403
+    assert setter.calls == []
+    assert "read-only" in body["error"]
+    assert body["read_only"] is True
+    assert headers.get("Set-Cookie") is None
+
+
+def test_read_only_app_refuses_power_unlock(start_read_only):
+    page, _ = start_read_only()
+
+    status, _, body = page.request("GET", "/api/power-unlock")
+
+    assert status == 403
+    assert "read-only" in body["error"]
+    assert body["read_only"] is True
+    assert body["unlocked"] is False

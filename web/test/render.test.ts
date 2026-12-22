@@ -151,6 +151,19 @@ test("no reboot note when live and Boot power limits match, or the Boot power li
   assert.equal(bootNote({ power_limit_watts: 220, boot_power_limit_watts: null }), undefined);
 });
 
+test("each Card column has a Power limit button when the app can change Power limits", () => {
+  const html = renderPage(readings);
+  assert.equal(html.match(/data-power-limit-card=/g)?.length, 2);
+});
+
+test("a read-only app shows no Power limit button and no Boot power limit note, but still shows power", () => {
+  const html = renderPage({ ...withCard({ power_limit_watts: 220, boot_power_limit_watts: 250 }), read_only: true });
+  assert.doesNotMatch(html, /data-power-limit-card=/);
+  assert.doesNotMatch(html, /Power limit<\/button>/);
+  assert.doesNotMatch(html, /boot-power-limit-note/);
+  assert.match(section(html, "card-power"), /Power[\s\S]*?121 \/ 220 W/);
+});
+
 const gaugeLevel = (html: string, testId: string): string | undefined =>
   html.match(new RegExp(`data-testid="${testId}" data-level="([a-z]+)"`))?.[1];
 

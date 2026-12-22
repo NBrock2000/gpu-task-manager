@@ -28,6 +28,16 @@ Then open http://localhost:7070. It runs with two simulated V100 Cards, so no NV
 
 The port is 7070 unless you change it, either in `config.toml` (copy `config.example.toml`) or with `--port 8080`. Use `--config path/to/file.toml` to read a config file from somewhere else. The config file also sets the temperature colors (amber and red thresholds for GPU and VRAM temperature); see `config.example.toml`.
 
+### Read-only mode
+
+For a Machine that can't or shouldn't change Power limits (for example a Docker container on a rented pod, which has no systemd or sudo), run without `install.sh`:
+
+```sh
+python -m gpu_task_manager --source nvml --read-only
+```
+
+or set `read_only = true` in the config file. The page then has no Power limit button and no "returns to X W after reboot" note, no power password or helper is needed, and `POST /api/power-limit` and `GET /api/power-unlock` answer 403 with a "read-only" message. Everything else works as usual.
+
 ### Try the Power limit setter
 
 With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card (both its live Power limit and its Boot power limit, as on the Machine).

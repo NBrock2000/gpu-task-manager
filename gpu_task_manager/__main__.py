@@ -42,6 +42,7 @@ class Startup:
     real_cards: bool
     # Set only when the simulated Cards' built-in power password is in use.
     simulated_power_password: str | None
+    read_only: bool = False
 
 
 def build_server(
@@ -70,33 +71,43 @@ def start_up(
                         metavar="N:W",
                         help="pretend `nvidia-smi -i N -pl W` was run by hand: simulated Card N's live "
                              "Power limit is W, its Boot power limit is unchanged (repeatable)")
+    parser.add_argument("--read-only", action="store_true", default=None,
+                        help="read-only mode: no Power limit setter, no power password, no helper; "
+                             "overrides the config file")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
     port = args.port if args.port is not None else config.port
     source_name = args.source or config.source
-    password_hash = read_power_password_hash(args.config.parent / POWER_PASSWORD_FILE_NAME)
+    read_only = args.read_only or config.read_only
+    # Read-only mode needs no power password file and never sets up the helper.
+    password_hash = None if read_only else read_power_password_hash(args.config.parent / POWER_PASSWORD_FILE_NAME)
     simulated_password = None
     source: ReadingsSource
-    setter: PowerLimitSetter
+    setter: PowerLimitSetter | None = None
     if source_name == NVML_SOURCE:
         from .nvml import PROC_ROOT, NvmlReadingsSource
 
         source = NvmlReadingsSource(nvml=nvml, proc_root=proc_root or PROC_ROOT)
-        setter = SudoHelperPowerLimitSetter()
+        if not read_only:
+            setter = SudoHelperPowerLimitSetter()
     else:
         try:
-            source = setter = SimulatedReadingsSource(hot_cards=args.simulate_hot_card,
-                                                      manual_power_limits=dict(args.simulate_manual_power_limit))
+            simulated = SimulatedReadingsSource(hot_cards=args.simulate_hot_card,
+                                                manual_power_limits=dict(args.simulate_manual_power_limit))
         except PowerLimitError as error:
             parser.error(f"--simulate-manual-power-limit: {error}")
-        if password_hash is None:
-            simulated_password = SIMULATED_POWER_PASSWORD
-            password_hash = hash_power_password(simulated_password)
+        source = simulated
+        if not read_only:
+            setter = simulated
+            if password_hash is None:
+                simulated_password = SIMULATED_POWER_PASSWORD
+                password_hash = hash_power_password(simulated_password)
     server = make_server(source, host=config.host, port=port,
                          temperature_thresholds=config.temperature_thresholds,
-                         power_limit_setter=setter, power_password_hash=password_hash)
-    return Startup(server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password)
+                         power_limit_setter=setter, power_password_hash=password_hash, read_only=read_only)
+    return Startup(server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password,
+                   read_only=read_only)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -104,6 +115,8 @@ def main(argv: list[str] | None = None) -> None:
     server = startup.server
     host, port = server.server_address[:2]
     cards = "real Cards via NVML" if startup.real_cards else "simulated Cards"
+    if startup.read_only:
+        cards += ", read-only"
     print(f"GPU Task Manager on http://{'localhost' if host == '0.0.0.0' else host}:{port} ({cards})",
           flush=True)
     if startup.simulated_power_password:

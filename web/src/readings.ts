@@ -55,4 +55,6 @@ export type Readings = {
   system_memory: SystemMemoryReading;
   cards: CardReading[];
   temperature_thresholds: TemperatureThresholds;
+  /** True when this install can't change Power limits (read-only mode). Older installs leave it out. */
+  read_only?: boolean;
 };
