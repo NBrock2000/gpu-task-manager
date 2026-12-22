@@ -115,4 +115,12 @@ cd web && npm run build
 
 and commit the result. A test (`web/test/build.test.ts`) fails if the committed `.js` is out of date.
 
+A pre-commit hook does this for you: whenever a commit includes changes under `web/src`, it rebuilds and stages `gpu_task_manager/static/`. Turn it on once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The built `.js` files show no line diffs and are never merged line by line (`.gitattributes` marks them `merge=binary`, which git has built in, so nothing else needs setting up). After a merge or rebase conflict in one of them, rebuild instead of editing it: `cd web && npm run build`, then `git add gpu_task_manager/static/`.
+
 The server needs Python 3.11+ and `nvidia-ml-py` (only used when reading real Cards).

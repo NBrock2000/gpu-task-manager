@@ -30,6 +30,6 @@ uv run ruff check .
 uv run ruff format --check .
 
 step "shellcheck"
-uv run shellcheck install.sh scripts/*.sh
+uv run shellcheck install.sh scripts/*.sh .githooks/pre-commit
 
 printf '\nAll checks passed.\n'
