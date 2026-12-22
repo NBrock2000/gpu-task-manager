@@ -77,12 +77,12 @@ class Page:
 def start():
     servers = []
 
-    def start(setter=None, password_hash=PASSWORD_HASH, clock=None, readings=FIXED):
+    def start(setter=None, password_hash=PASSWORD_HASH, clock=None, readings=FIXED, allowed_origins=()):
         setter = setter or FakeSetter()
         clock = clock or Clock()
         server = make_server(
             FixedReadingsSource(readings), host="127.0.0.1", port=0, clock=clock, sample_interval_seconds=3600,
-            power_limit_setter=setter, power_password_hash=password_hash,
+            power_limit_setter=setter, power_password_hash=password_hash, allowed_origins=allowed_origins,
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
@@ -293,6 +293,17 @@ def test_a_post_from_another_origin_is_refused_even_when_unlocked(start):
 
     assert status == 403
     assert setter.calls == [(0, 250)]
+
+
+def test_an_allowed_origin_still_cannot_change_a_power_limit(start):
+    # allowed_origins lets other pages read readings and history, never change anything.
+    page, setter, _ = start(allowed_origins=("http://llm-server:7070",))
+
+    status, headers, _ = page.set_limit(0, 200, PASSWORD, headers={"Origin": "http://llm-server:7070"})
+
+    assert status == 403
+    assert setter.calls == []
+    assert headers["Access-Control-Allow-Origin"] is None
 
 
 def test_a_cross_site_fetch_is_refused(start):

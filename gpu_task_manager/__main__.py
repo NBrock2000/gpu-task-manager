@@ -105,7 +105,8 @@ def start_up(
                 password_hash = hash_power_password(simulated_password)
     server = make_server(source, host=config.host, port=port,
                          temperature_thresholds=config.temperature_thresholds,
-                         power_limit_setter=setter, power_password_hash=password_hash, read_only=read_only)
+                         power_limit_setter=setter, power_password_hash=password_hash, read_only=read_only,
+                         other_machines=config.other_machines, allowed_origins=config.allowed_origins)
     return Startup(server, real_cards=source_name == NVML_SOURCE, simulated_power_password=simulated_password,
                    read_only=read_only)
 

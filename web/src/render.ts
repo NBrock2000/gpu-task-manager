@@ -239,14 +239,16 @@ export type RenderOptions = {
   history?: History;
   // The Card whose Power limit setter is open, if any (its button shows as expanded).
   powerSetterCard?: number;
+  // Show no Power limit setter even if the readings don't say read-only (other Machines).
+  readOnly?: boolean;
 };
 
 export function renderPage(
   readings: Readings,
-  { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard }: RenderOptions = {},
+  { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false }: RenderOptions = {},
 ): string {
   return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
-    .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readings.read_only === true))
+    .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true))
     .join("")}</div>`;
 }

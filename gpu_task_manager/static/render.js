@@ -178,9 +178,9 @@ function bootPowerLimitNote(card) {
         return "";
     return `<p class="note boot-power-limit" data-testid="boot-power-limit-note" title="Card ${card.index}'s Boot power limit is ${boot} W">returns to ${boot} W after reboot</p>`;
 }
-export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard } = {}) {
+export function renderPage(readings, { sort = DEFAULT_PROCESS_SORT, history = EMPTY_HISTORY, powerSetterCard, readOnly = false } = {}) {
     return `${topStrip(readings)}
   <div class="card-columns">${readings.cards
-        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readings.read_only === true))
+        .map((card) => cardColumn(card, readings.temperature_thresholds, sort, history, powerSetterCard, readOnly || readings.read_only === true))
         .join("")}</div>`;
 }

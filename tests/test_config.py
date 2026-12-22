@@ -63,3 +63,42 @@ def test_read_only_must_be_true_or_false(tmp_path):
     path.write_text('read_only = "yes"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="read_only"):
         load_config(path)
+
+
+def test_there_are_no_other_machines_or_allowed_origins_by_default(tmp_path):
+    config = load_config(tmp_path / "missing.toml")
+    assert config.other_machines == ()
+    assert config.allowed_origins == ()
+
+
+def test_other_machines_are_named_with_their_address_in_the_config_file(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[other_machines]\nPod = "http://gpu-bridge-pod:7070"\nSpare = "http://spare:7070/"\n',
+                    encoding="utf-8")
+    machines = load_config(path).other_machines
+    assert [(m.name, m.address) for m in machines] == [
+        ("Pod", "http://gpu-bridge-pod:7070"),
+        ("Spare", "http://spare:7070"),
+    ]
+
+
+@pytest.mark.parametrize("value", ['"gpu-bridge-pod:7070"', "7070", '"ftp://pod"'])
+def test_an_other_machine_address_must_be_a_web_address(tmp_path, value):
+    path = tmp_path / "config.toml"
+    path.write_text(f"[other_machines]\nPod = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="other_machines"):
+        load_config(path)
+
+
+def test_allowed_origins_list_the_page_addresses_that_may_read_the_api(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('allowed_origins = ["http://llm-server:7070", "http://100.64.0.5:7070/"]\n', encoding="utf-8")
+    assert load_config(path).allowed_origins == ("http://llm-server:7070", "http://100.64.0.5:7070")
+
+
+@pytest.mark.parametrize("value", ['"http://llm-server:7070"', '["llm-server:7070"]', "[7070]"])
+def test_allowed_origins_must_be_a_list_of_web_addresses(tmp_path, value):
+    path = tmp_path / "config.toml"
+    path.write_text(f"allowed_origins = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="allowed_origins"):
+        load_config(path)

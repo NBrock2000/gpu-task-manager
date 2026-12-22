@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .config import TemperatureThresholds
+from .config import OtherMachine, TemperatureThresholds
 from .history import SAMPLE_INTERVAL_SECONDS, History, start_sampling
 from .power import UNLOCK_SECONDS, PowerLimitError, PowerLimitSetter, PowerUnlocks, power_limit_range_problem
 from .power_password import PowerPasswordChecks, TooManyWrongPasswords
@@ -98,6 +98,8 @@ def make_server(
     power_limit_setter: PowerLimitSetter | None = None,
     power_password_hash: str | None = None,
     read_only: bool = False,
+    other_machines: tuple[OtherMachine, ...] = (),
+    allowed_origins: tuple[str, ...] = (),
 ) -> ThreadingHTTPServer:
     """Build (but don't start serving) a server that samples ``source``.
 
@@ -116,6 +118,11 @@ def make_server(
     With ``read_only`` the readings say so (the page then hides the Power limit
     setter), and ``POST /api/power-limit`` and ``GET /api/power-unlock`` are refused
     whatever setter or password was given.
+
+    The readings also name ``other_machines``, whose readings the page's browser
+    fetches straight from their own installs. A page served from one of
+    ``allowed_origins`` may read this install's readings and history from a browser
+    (CORS); nothing else is opened up to other pages.
     """
     history = History(source, clock=clock, sample_interval_seconds=sample_interval_seconds)
     history.sample()
@@ -128,17 +135,23 @@ def make_server(
     class Handler(BaseHTTPRequestHandler):
         # Set when this request entered the right password; sent as the unlock cookie.
         new_unlock_token: str | None = None
+        # Set for the readings and history answers, the only ones other pages may read.
+        _cors_for_readings = False
 
         def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
             url = urlsplit(self.path)
             path = url.path
+            self._cors_for_readings = False
             if path == "/api/readings":
                 payload = history.read().to_json()
                 payload["temperature_thresholds"] = temperature_thresholds.to_json()
                 payload["read_only"] = read_only
+                payload["other_machines"] = [machine.to_json() for machine in other_machines]
+                self._cors_for_readings = True
                 self._send_json(payload)
                 return
             if path == "/api/history":
+                self._cors_for_readings = True
                 since = parse_qs(url.query).get("since", [None])[-1]
                 try:
                     since_time = None if since is None else float(since)
@@ -163,6 +176,9 @@ def make_server(
             self._send(HTTPStatus.OK, _CONTENT_TYPES[match.group(1)], file.read_bytes())
 
         def do_POST(self) -> None:  # noqa: N802 (stdlib naming)
+            # Read the body before any answer, even a refusal: closing the connection with
+            # it unread makes Windows reset it, and the browser then never sees the answer.
+            body = self._read_body()
             if urlsplit(self.path).path != "/api/power-limit":
                 self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Not found")
                 return
@@ -171,22 +187,29 @@ def make_server(
                 return
             token = self._unlock_token()
             try:
-                self._send_json(self._set_power_limit(token))
+                self._send_json(self._set_power_limit(token, body))
             except _Refusal as refusal:
                 # A right password still unlocks the browser even if the change itself is refused.
                 unlocked = unlocks.is_unlocked(self.new_unlock_token or token)
                 self._send_json({"error": str(refusal), "unlocked": unlocked},
                                 status=refusal.status)
 
-        def _set_power_limit(self, token: str | None) -> dict[str, object]:
-            self._refuse_other_sites()
+        def _read_body(self) -> bytes | None:
+            """The request body, or None if it is missing or longer than ``MAX_BODY_BYTES``."""
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
             if not 0 < length <= MAX_BODY_BYTES:
+                self.close_connection = True
+                return None
+            return self.rfile.read(length)
+
+        def _set_power_limit(self, token: str | None, body: bytes | None) -> dict[str, object]:
+            self._refuse_other_sites()
+            if body is None:
                 raise _Refusal(HTTPStatus.BAD_REQUEST, "Send a short JSON body.")
-            card, watts, password = _parse_power_limit_request(self.rfile.read(length))
+            card, watts, password = _parse_power_limit_request(body)
             if power_limit_setter is None or power_password_hash is None:
                 raise _Refusal(
                     HTTPStatus.SERVICE_UNAVAILABLE,
@@ -252,6 +275,12 @@ def make_server(
             self.send_header("Content-Length", str(len(body)))
             if not cache:
                 self.send_header("Cache-Control", "no-store")
+            if self._cors_for_readings:
+                # Simple GETs only: no preflight is ever answered, so POSTs stay same-page.
+                self.send_header("Vary", "Origin")
+                origin = self.headers.get("Origin")
+                if origin in allowed_origins:
+                    self.send_header("Access-Control-Allow-Origin", origin)
             if self.new_unlock_token:
                 self.send_header(
                     "Set-Cookie",

@@ -1,6 +1,6 @@
 # GPU Task Manager: Spec
 
-A one-page web app that shows what the graphics cards on one Linux machine are doing: which GPU Processes are using each Card, and how hard each Card is working. Think of Windows Task Manager's Processes and Performance tabs on a single page, for GPUs only.
+A one-page web app that shows what the graphics cards on a Linux machine are doing: which GPU Processes are using each Card, and how hard each Card is working. Think of Windows Task Manager's Processes and Performance tabs on a single page, for GPUs only.
 
 Terms in capitals (Card, VRAM, GPU Process, Power limit, Boot power limit, Thermal throttle, Machine) are defined in [GLOSSARY.md](GLOSSARY.md).
 
@@ -10,6 +10,8 @@ Terms in capitals (Card, VRAM, GPU Process, Power limit, Boot power limit, Therm
 - NVIDIA driver 580.196.07, CUDA 13.0, persistence mode on.
 - GPU workloads run directly on the VM, not in containers.
 - Each Card's Power limit is currently 180 W (the Card supports 150–300 W). It is set at boot by `/etc/systemd/system/gpu-power-limit.service`.
+
+Other Machines (see Other Machines below) can be shown alongside it. The first is the RunPod pod the ComfyUI GPU Bridge rents for a day or two at a time (one RTX PRO 6000, 96 GB), which runs its own copy of the app in read-only mode in its container and joins the tailnet as `gpu-bridge-pod`.
 
 ## The page
 
@@ -21,7 +23,7 @@ The layout is "Per-card columns": Layout 3 in the prototype, on the `prototype/l
 
 **One column per Card**, side by side, stacking on a narrow screen:
 - Header: Card number and model name. A red **Thermal throttle** badge appears only while the Card reports it is slowing down because it is too hot. Slowing down because of the Power limit is expected and is not flagged.
-- Four gauges: Utilization %, VRAM used (of 32 GB), GPU temperature, VRAM temperature.
+- Four gauges: Utilization %, VRAM used (of the Card's total, 32 GB on a V100), GPU temperature, VRAM temperature.
 - A utilization graph covering recent history.
 - Power draw vs Power limit, SM and memory clocks.
 - A "Power limit" button (see Power limits below).
@@ -54,6 +56,19 @@ There are no notifications; color is the only alert.
 - Viewing the page needs no password.
 - Setting the Power limit is the app's only action for now. Ending processes is out of scope, though more actions may be added later.
 
+## Read-only mode
+
+An install can run in read-only mode (`read_only = true` in the config file, or `--read-only`). It shows everything as usual but has no Power limit setter and no Boot power limit note, needs no power password, helper or `gpu-power-limit.service`, and refuses Power limit changes. It suits Machines that can't change Power limits, such as the pod's Docker container. Its readings say it is read-only.
+
+## Other Machines
+
+- The config file can name other Machines with their install's address, e.g. `[other_machines]` with `Pod = "http://gpu-bridge-pod:7070"`.
+- The **browser** fetches each other Machine's readings and history straight from that address, about once a second like the main one. The server the page came from never contacts them (llm-server isn't on the tailnet).
+- Each other Machine shows below the main one as its own section: its name, then its own top strip and Card columns.
+- When it can't be reached (the pod isn't running, or doesn't answer within a few seconds), its section shrinks to one dimmed line such as "Pod: not connected", and comes back by itself once it answers. No error, no reload.
+- Other Machines never show a Power limit setter; Power limits are changed only on the page served by that Machine's own install.
+- The install being read must allow it: its `allowed_origins` setting lists the page addresses allowed to read its readings and history from a browser (CORS), e.g. `["http://llm-server:7070"]`. Nothing else (the page, Power limit changes) is opened to other addresses.
+
 ## Access
 
 - Home network only, on port 7070 (changeable).
@@ -69,8 +84,9 @@ There are no notifications; color is the only alert.
 
 ## Out of scope
 
-- Monitoring more than one Machine.
-- Running in Docker.
+- Collecting other Machines' readings on the server, or keeping their history when no page is open; each other Machine keeps its own hour.
+- Changing Power limits on other Machines from this page.
+- Packaging the app as a Docker image here; the pod's container is built by the ComfyUI GPU Bridge and runs the app in read-only mode.
 - Long-term history (days or weeks); that would be a job for Prometheus/Grafana.
 - Notifications.
 - CPU monitoring.

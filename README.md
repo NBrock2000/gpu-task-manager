@@ -38,6 +38,23 @@ python -m gpu_task_manager --source nvml --read-only
 
 or set `read_only = true` in the config file. The page then has no Power limit button and no "returns to X W after reboot" note, no power password or helper is needed, and `POST /api/power-limit` and `GET /api/power-unlock` answer 403 with a "read-only" message. Everything else works as usual.
 
+### Other Machines
+
+The page can also show other Machines, such as the RunPod pod (which runs its own install in read-only mode). Name each one with its install's address in the page's config file:
+
+```toml
+[other_machines]
+Pod = "http://gpu-bridge-pod:7070"
+```
+
+The browser fetches each other Machine's readings and history directly, so that install must allow the page's address in its own config file:
+
+```toml
+allowed_origins = ["http://llm-server:7070"]
+```
+
+An other Machine that can't be reached shows one dimmed "Pod: not connected" line and comes back by itself once it answers. Other Machines never show a Power limit button.
+
 ### Try the Power limit setter
 
 With simulated Cards, the power password is `power` (printed at startup) unless a `power-password` file sits next to the config file. Setting a Power limit changes only the simulated Card (both its live Power limit and its Boot power limit, as on the Machine).

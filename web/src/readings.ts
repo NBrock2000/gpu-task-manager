@@ -51,10 +51,18 @@ export type TemperatureThresholds = {
   vram: Threshold;
 };
 
+/** Another Machine the page also shows; the browser reads its install at `address`. */
+export type OtherMachine = {
+  name: string;
+  address: string;
+};
+
 export type Readings = {
   system_memory: SystemMemoryReading;
   cards: CardReading[];
   temperature_thresholds: TemperatureThresholds;
   /** True when this install can't change Power limits (read-only mode). Older installs leave it out. */
   read_only?: boolean;
+  /** Other Machines the page should also show. Older installs leave it out. */
+  other_machines?: OtherMachine[];
 };
